@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.1.23",
+    "date": "2026-12-01",
+    "title": "Quản lý MCP ON/OFF tiết kiệm token, âm phản hồi Ting/Tích đồng nhất & tối ưu Gemini Live",
+    "changes": [
+      "Bổ sung mục Quản lý MCP trên WebUI: tự động phát hiện các nhóm MCP thực tế (bao gồm Home Assistant khi đã cấu hình), công tắc ON/OFF độc lập có hiệu lực tức thời trên cả Gemini, Custom AI, XiaoZhi và HTTP MCP :8083, lưu bền vững qua khởi động lại và giảm token gửi lên AI.",
+      "Thay thế hoàn toàn em-nghe.mp3 bằng hệ thống âm phản hồi Ting/Tích êm dịu (Ting cao nhẹ khi Wake, Tích trầm nhẹ khi nghe xong) áp dụng thống nhất cho XiaoZhi, Gemini Live, Gemini Flash và Custom AI, kèm thanh trượt điều chỉnh âm lượng độc lập ngay dưới Mức chống kích hoạt nhầm.",
+      "Tối ưu hội thoại nhiều lượt Gemini Live (sửa lỗi treo LED xanh lá, rút ngắn timeout, kiểm tra kết nối WebSocket thực tế, lọc bỏ model transcribe/translate/image) và phát thông báo giọng nói tiếng Việt khi Gemini Flash gặp lỗi API (429/401/mạng).",
+      "Đổi mã định danh thiết bị/MCP server từ phicomm-r1-aiboxplus sang phicom-r1--aivdt."
+    ]
+  },
+  {
     "version": "1.1.22",
     "date": "2026-11-29",
     "title": "Tinh gọn WebUI Não AI (3 chế độ), sửa TLS Deepgram, giờ thực GMT+7, 4-Mic & Hẹn giờ tắt nhạc",
