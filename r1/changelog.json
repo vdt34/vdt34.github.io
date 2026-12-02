@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.26",
+    "date": "2026-12-03",
+    "title": "Fix LED & Music VU trên loa cài mới",
+    "changes": [
+      "Luôn khởi chạy dịch vụ LED (:23162) ngay cả khi công tắc 4-Mic OEM đang tắt, khắc phục lỗi đèn LED chờ và nháy theo nhạc không sáng trên loa cài mới."
+    ]
+  },
+  {
     "version": "1.1.25",
     "date": "2026-12-02",
     "title": "Update UI Web",
