@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.25",
+    "date": "2026-12-02",
+    "title": "Update UI Web",
+    "changes": [
+      "Update UI Web"
+    ]
+  },
+  {
     "version": "1.1.24",
     "date": "2026-12-01",
     "title": "Loa thông minh AI Phicomm R1 — Trợ lý giọng nói tiếng Việt đa mô hình",
