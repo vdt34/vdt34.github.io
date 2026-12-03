@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.27",
+    "date": "2026-12-03",
+    "title": "Fix triệt để LED chờ & Music VU không cần ADB",
+    "changes": [
+      "Tự động khởi chạy dịch vụ LED (:23162) trực tiếp trong thư mục nội bộ của ứng dụng khi ADB :5555 bận hoặc không khả dụng, giúp LED chờ và LED nháy theo nhạc sáng ngay lập tức trên mọi loa cài mới."
+    ]
+  },
+  {
     "version": "1.1.26",
     "date": "2026-12-03",
     "title": "Fix LED & Music VU trên loa cài mới",
