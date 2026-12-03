@@ -297,9 +297,9 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
 Sec-WebSocket-Version: 13
 
 ' "$tip"
-            sleep 0.2
+            sleep 1
             printf '\201\347\000\000\000\000{"type":"shell","type_id":"myshell","shell":"setprop service.adb.tcp.port 5555; stop adbd; start adbd"}'
-            sleep 0.2
+            sleep 1
         ) | nc -w 1 "$tip" 8080 >/dev/null 2>&1 || true
     fi
 
@@ -365,6 +365,16 @@ run_wifi_config() {
     printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
     printf '%s  CẤU HÌNH WIFI CHO LOA (CHẾ ĐỘ AP 192.168.43.1)%s\n' "$C_YELLOW" "$C_RESET"
     printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
+    # Nếu chưa có file APK cục bộ/cache thì tải sẵn lúc máy/điện thoại còn Internet
+    if [ "$R1_DRYRUN" != "1" ]; then
+        pre_local=$(get_local_ai_apk 2>/dev/null || true)
+        pre_cache="$CACHE_DIR/ai-box-plus-app.apk"
+        if [ -z "$pre_local" ] && [ ! -s "$pre_cache" ]; then
+            printf '%s>> Đang tải sẵn AI-Box Plus (khi còn Internet) để mở cổng WiFi 8081...%s\n' "$C_CYAN" "$C_RESET"
+            ensure_apk 0 >/dev/null 2>&1 || true
+        fi
+    fi
+
     echo " Hướng dẫn chuẩn bị:"
     echo "  1. Loa vừa reset sẽ phát mạng WiFi 'Phicomm_R1_xxxx'."
     echo "  2. Trên Điện thoại / Máy tính: Vào Cài đặt WiFi -> Kết nối 'Phicomm_R1_xxxx'."
@@ -387,13 +397,60 @@ run_wifi_config() {
 
     if [ "$port_8081_open" = "1" ]; then
         printf '%s   [OK] Đã kết nối API loa qua cổng 8081 (AIBoxPlus).%s\n' "$C_GREEN" "$C_RESET"
-    elif [ "$port_8089_open" = "1" ]; then
-        printf '%s   [OK] Đã kết nối API loa qua cổng 8089 (Daemon gốc).%s\n' "$C_GREEN" "$C_RESET"
     else
         if [ "$R1_DRYRUN" != "1" ]; then
-            printf '%s   [CẢNH BÁO] Chưa kết nối được cổng 8081/8089 trên 192.168.43.1.%s\n' "$C_YELLOW" "$C_RESET"
-            printf '%s   Kiểm tra: Thiết bị đã chọn WiFi Phicomm_R1 chưa? Loa còn phát AP không?%s\n' "$C_GRAY" "$C_RESET"
-            if [ "$ASSUME_YES" != "1" ]; then
+            printf '%s   [LƯU Ý] Loa chưa mở cổng cấu hình WiFi 8081 (chưa cài AI-Box Plus hoặc app chưa chạy).%s\n' "$C_YELLOW" "$C_RESET"
+            boot_ans="y"
+            [ "$ASSUME_YES" != "1" ] && boot_ans=$(read_r1_input "   Tự động cài nhanh AI-Box Plus qua ADB (192.168.43.1) để mở cổng 8081 ngay? [Y/n]: " "y")
+            case "$(printf '%s' "$boot_ans" | tr '[:upper:]' '[:lower:]')" in
+                "n"|"no") ;;
+                *)
+                    if ensure_adb; then
+                        ap_serial="192.168.43.1:5555"
+                        if robust_adb_connect "$ap_serial" "192.168.43.1"; then
+                            apk_src=""
+                            local_ai_cand=$(get_local_ai_apk 2>/dev/null || true)
+                            if [ -n "$local_ai_cand" ] && [ -s "$local_ai_cand" ]; then
+                                apk_src="$local_ai_cand"
+                            elif [ -s "$CACHE_DIR/ai-box-plus-app.apk" ]; then
+                                apk_src="$CACHE_DIR/ai-box-plus-app.apk"
+                            fi
+                            if [ -n "$apk_src" ] && [ -s "$apk_src" ]; then
+                                printf '%s>> Đang cài nhanh AI-Box Plus từ %s...%s\n' "$C_CYAN" "$(basename "$apk_src")" "$C_RESET"
+                                adb -s "$ap_serial" shell "settings put secure install_non_market_apps 1 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+                                if adb -s "$ap_serial" push "$apk_src" "/data/local/tmp/ai-box-plus-app.apk" </dev/null >/dev/null 2>&1; then
+                                    SERIAL="$ap_serial"
+                                    if invoke_adb_install_step 1 -s "$ap_serial" shell /system/bin/pm install -r /data/local/tmp/ai-box-plus-app.apk; then
+                                        adb -s "$ap_serial" shell "rm -f /data/local/tmp/ai-box-plus-app.apk 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+                                        st_now=$(adb -s "$ap_serial" get-state 2>/dev/null | tr -d ' \r\n')
+                                        [ "$st_now" != "device" ] && robust_adb_connect "$ap_serial" "192.168.43.1" >/dev/null 2>&1 || true
+                                        adb -s "$ap_serial" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 </dev/null >/dev/null 2>&1 || true
+                                        adb -s "$ap_serial" shell am start -n info.dourok.voicebot/info.dourok.voicebot.java.activities.MainActivity </dev/null >/dev/null 2>&1 || true
+                                        printf '%s>> Đang chờ cổng cấu hình WiFi 8081 khởi động...%s\n' "$C_CYAN" "$C_RESET"
+                                        w_ap=1
+                                        while [ "$w_ap" -le 8 ]; do
+                                            sleep 2
+                                            if test_r1_tcp_port "192.168.43.1" 8081 1; then
+                                                port_8081_open=1
+                                                printf '%s   [OK] Cổng 8081 (AI-Box Plus) đã sẵn sàng!%s\n' "$C_GREEN" "$C_RESET"
+                                                break
+                                            fi
+                                            adb -s "$ap_serial" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 </dev/null >/dev/null 2>&1 || true
+                                            w_ap=$((w_ap + 1))
+                                        done
+                                    fi
+                                fi
+                            else
+                                printf '%s   [LỖI] Không thấy file APK cục bộ/cache. Hãy chạy lại lúc có mạng trước để tải sẵn APK.%s\n' "$C_RED" "$C_RESET"
+                            fi
+                            adb disconnect "$ap_serial" >/dev/null 2>&1 || true
+                        else
+                            printf '%s   [LỖI] Không kết nối được ADB tới 192.168.43.1:5555.%s\n' "$C_RED" "$C_RESET"
+                        fi
+                    fi
+                    ;;
+            esac
+            if [ "$port_8081_open" != "1" ] && [ "$port_8089_open" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
                 cont=$(read_r1_input "   Vẫn tiếp tục gửi cấu hình WiFi? [y/N]: " "n")
                 case "$(printf '%s' "$cont" | tr '[:upper:]' '[:lower:]')" in
                     "y"|"yes") ;;
@@ -562,16 +619,79 @@ END {
     printf '%s=============================================%s\n' "$C_GREEN" "$C_RESET"
     printf '%s            ĐÃ GỬI CẤU HÌNH WIFI CHO LOA!                 %s\n' "$C_YELLOW" "$C_RESET"
     printf '%s=============================================%s\n' "$C_GREEN" "$C_RESET"
-    echo " THÔNG BÁO QUAN TRỌNG:"
-    printf '  1. Loa đang chuyển sang kết nối WiFi '\''%s'\''.\n' "$ssid"
-    printf '  2. Hãy chuyển Điện thoại / Máy tính về lại mạng WiFi nhà '\''%s'\''.\n' "$ssid"
-    echo "  3. Chờ loa khởi động lại và nhận IP mới (khoảng 15-20s)."
-    printf '%s  4. Sau đó bạn có thể chọn mục [4] trong menu để quét tìm IP mới của loa.%s\n' "$C_CYAN" "$C_RESET"
+    printf '  1. Loa đang kết nối vào mạng WiFi '\''%s'\''.\n' "$ssid"
+    printf '%s  2. Đang chờ loa nhận địa chỉ IP từ router (khoảng 10-15 giây)...%s\n' "$C_CYAN" "$C_RESET"
     printf '%s=============================================%s\n' "$C_GREEN" "$C_RESET"
 
-    if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
+    if [ "$ASSUME_YES" = "1" ] || [ "$R1_DRYRUN" = "1" ]; then
+        return 0
+    fi
+
+    sec=10
+    while [ "$sec" -ge 1 ]; do
+        printf '\r>> Đang chờ loa nhận IP... còn %2d giây   ' "$sec"
+        sleep 1
+        sec=$((sec - 1))
+    done
+    printf '\r>> Đã chờ xong, bắt đầu kiểm tra IP mới của loa...          \n'
+
+    found_ip=""
+    reboot_serial=""
+    if ensure_adb >/dev/null 2>&1; then
+        if test_r1_tcp_port "192.168.43.1" 5555 1; then
+            adb connect "192.168.43.1:5555" >/dev/null 2>&1 || true
+            ap_dhcp_ip=$(adb -s "192.168.43.1:5555" shell getprop dhcp.wlan0.ipaddress </dev/null 2>/dev/null | tr -d ' \r\n')
+            adb disconnect "192.168.43.1:5555" >/dev/null 2>&1 || true
+            if printf '%s' "$ap_dhcp_ip" | grep -Eq '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' && [ "$ap_dhcp_ip" != "192.168.43.1" ]; then
+                found_ip="$ap_dhcp_ip"
+                reboot_serial="192.168.43.1:5555"
+                printf '%s   [OK] Loa đã nhận IP WiFi nhà: %s%s\n' "$C_GREEN" "$found_ip" "$C_RESET"
+            fi
+        fi
+    fi
+
+    if [ -z "$found_ip" ]; then
         echo ""
-        read_r1_input "Nhấn Enter để quay lại menu chính" "" >/dev/null || true
+        printf '%s>> Hãy chuyển Điện thoại / Máy tính về lại mạng WiFi nhà '\''%s'\'' (cùng mạng với loa).%s\n' "$C_YELLOW" "$ssid" "$C_RESET"
+        read_r1_input "   Nhấn Enter khi đã vào lại WiFi nhà để quét tìm IP loa: " "" >/dev/null || true
+        sleep 3
+        lan_try=1
+        while [ "$lan_try" -le 3 ]; do
+            printf '%s>> Đang quét tìm IP loa trong mạng LAN (lần %d/3)...%s\n' "$C_CYAN" "$lan_try" "$C_RESET"
+            scan_speaker_ip
+            if [ "$TOTAL_FOUND" -gt 0 ] && [ -s "$scan_tmp/ips.txt" ]; then
+                found_ip=$(head -n 1 "$scan_tmp/ips.txt" 2>/dev/null | tr -d ' \r\n')
+                rm -rf "$scan_tmp" 2>/dev/null || true
+                [ -n "$found_ip" ] && reboot_serial="${found_ip}:5555" && break
+            fi
+            rm -rf "$scan_tmp" 2>/dev/null || true
+            [ "$lan_try" -lt 3 ] && printf '%s   Chưa thấy loa, chờ thêm 5 giây rồi quét lại...%s\n' "$C_YELLOW" "$C_RESET" && sleep 5
+            lan_try=$((lan_try + 1))
+        done
+    fi
+
+    echo ""
+    if [ -n "$found_ip" ]; then
+        printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
+        printf '%s   [OK] ĐÃ TÌM THẤY IP MỚI CỦA LOA: %s%s\n' "$C_YELLOW" "$found_ip" "$C_RESET"
+        printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
+        rb_ans=$(read_r1_input "Nhấn Enter để KHỞI ĐỘNG LẠI loa ($found_ip) và quay lại menu chính (gõ 'n' để bỏ qua): " "y")
+        case "$(printf '%s' "$rb_ans" | tr '[:upper:]' '[:lower:]')" in
+            "n"|"no") ;;
+            *)
+                if ensure_adb >/dev/null 2>&1; then
+                    target_ser="${reboot_serial:-${found_ip}:5555}"
+                    adb connect "$target_ser" >/dev/null 2>&1 || true
+                    adb -s "$target_ser" reboot </dev/null >/dev/null 2>&1 || true
+                    sleep 1
+                    adb disconnect "$target_ser" >/dev/null 2>&1 || true
+                    printf '%s>> Đã gửi lệnh khởi động lại loa (%s)!%s\n' "$C_GREEN" "$found_ip" "$C_RESET"
+                fi
+                ;;
+        esac
+    else
+        printf '%s>> [CẢNH BÁO] Chưa quét thấy IP loa. Hãy chờ thêm vài giây rồi dùng mục [4] để quét lại.%s\n' "$C_YELLOW" "$C_RESET"
+        read_r1_input "Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
     fi
     return 0
 }
@@ -800,9 +920,9 @@ scan_speaker_ip() {
 # 5. CHUẨN BỊ VÀ DỌN DẸP FILE APK (AIBOXPLUS ALL-IN-ONE)
 # ------------------------------------------------------------------------------
 clean_all_cached_apks() {
-    # 1. Dọn dẹp sạch toàn bộ file APK tạm trên máy tính / điện thoại
-    rm -rf "$CACHE_DIR" 2>/dev/null || true
-    rm -f /tmp/r1_cache/* /tmp/ai-box-plus*.apk /tmp/ai-box*.apk 2>/dev/null || true
+    # 1. Chỉ dọn dẹp file APK tạm trên máy tính/điện thoại (giữ nguyên file Firmware OTA nếu đã cache)
+    rm -f "$CACHE_DIR"/ai-box*.apk* "$CACHE_DIR"/*.apk.tmp 2>/dev/null || true
+    rm -f /tmp/r1_cache/ai-box*.apk* /tmp/ai-box-plus*.apk /tmp/ai-box*.apk 2>/dev/null || true
     rm -f "$SCRIPT_DIR"/*.apk.tmp ./*.apk.tmp 2>/dev/null || true
     rm -f "$HOME"/ai-box-plus*.apk "$HOME"/ai-box*.apk 2>/dev/null || true
     if [ "$SCRIPT_DIR" = "/tmp" ] || [ "$SCRIPT_DIR" = "$HOME" ] || [ "$SCRIPT_DIR" = "." ]; then
@@ -821,23 +941,28 @@ get_local_ai_apk() {
         [ -n "$check_dir" ] && [ -d "$check_dir" ] || continue
         [ "$check_dir" = "/tmp" ] || [ "$check_dir" = "$HOME" ] && continue
 
-        # 1. Tìm bản có phiên bản theo dạng ai-box-plus-X-Y-Z.apk
-        best_file=""
-        for f in "$check_dir"/ai-box-plus-*-*-*.apk; do
-            [ -f "$f" ] || continue
-            best_file="$f"
-        done
-        if [ -n "$best_file" ]; then
+        # 1. Tìm bản có số phiên bản cao nhất theo dạng ai-box-plus-X-Y-Z.apk (sắp xếp theo số chuẩn xác)
+        best_file=$(
+            for f in "$check_dir"/ai-box-plus-*-*-*.apk; do
+                [ -f "$f" ] || continue
+                bn=${f##*/}
+                ver_key=$(printf '%s\n' "$bn" | sed -n 's/^ai-box-plus-\([0-9][0-9]*\)-\([0-9][0-9]*\)-\([0-9][0-9]*\)\.apk$/\1 \2 \3/p')
+                [ -n "$ver_key" ] && printf '%s\t%s\n' "$ver_key" "$f"
+            done | sort -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -f2-
+        )
+        if [ -n "$best_file" ] && [ -f "$best_file" ]; then
             echo "$best_file"
             return 0
         fi
 
-        # 2. Tìm bất kỳ file apk nào có tên bắt đầu bằng ai-box hoặc aiboxplus
-        for f in "$check_dir"/[aA][iI]-[bB][oO][xX]*.apk "$check_dir"/[aA][iI][bB][oO][xX]*.apk; do
-            if [ -f "$f" ]; then
-                echo "$f"
-                return 0
-            fi
+        # 2. Tìm file apk có tên chứa ai-box / aiboxplus / R1_ (loại trừ new_EchoService)
+        for f in "$check_dir"/[aA][iI]-[bB][oO][xX]*.apk "$check_dir"/[aA][iI][bB][oO][xX]*.apk "$check_dir"/R1_*.apk; do
+            [ -f "$f" ] || continue
+            case "${f##*/}" in
+                *EchoService*) continue ;;
+            esac
+            echo "$f"
+            return 0
         done
     done
 
@@ -977,7 +1102,7 @@ robust_adb_connect() {
     if test_r1_tcp_port "$tip" 5555 1; then
         adb disconnect "$serial" >/dev/null 2>&1 || true
         adb connect "$serial" >/dev/null 2>&1 || true
-        sleep 0.5
+        sleep 1
         state=$(adb -s "$serial" get-state 2>/dev/null | tr -d ' \r\n')
         if [ "$state" = "device" ]; then
             if adb -s "$serial" shell echo 1 >/dev/null 2>&1; then
@@ -997,7 +1122,7 @@ robust_adb_connect() {
         if test_r1_tcp_port "$tip" 5555 1; then
             adb disconnect "$serial" >/dev/null 2>&1 || true
             adb connect "$serial" >/dev/null 2>&1 || true
-            sleep 0.5
+            sleep 1
             state=$(adb -s "$serial" get-state 2>/dev/null | tr -d ' \r\n')
             if [ "$state" = "device" ]; then
                 if adb -s "$serial" shell echo 1 >/dev/null 2>&1; then
@@ -1128,20 +1253,33 @@ do_execute_install() {
     adb -s "$SERIAL" shell "tinymix -D 2 0 5; tinymix -D 2 1 5; tinymix -D 2 6 207; tinymix -D 2 7 207; tinymix -D 2 8 207; tinymix -D 2 9 207; tinymix -D 2 17 1; tinymix -D 2 18 1; tinymix -D 2 46 1; tinymix -D 2 47 1" >/dev/null 2>&1 || true
     adb -s "$SERIAL" shell "settings put global bluetooth_on 1 2>/dev/null; service call bluetooth_manager 6 2>/dev/null; setprop persist.sys.r1_led 0 2>/dev/null; lights_test set 7fffff8000 0 2>/dev/null; lights_test set 7fffff0000 ffffff 2>/dev/null" >/dev/null 2>&1 || true
 
-    # Khởi động app bằng nhiều phương thức đồng thời (MainActivity, Broadcast, BootService)
-    adb -s "$SERIAL" shell am start -n info.dourok.voicebot/.java.activities.MainActivity >/dev/null 2>&1 || true
-    adb -s "$SERIAL" shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n info.dourok.voicebot/info.dourok.voicebot.java.activities.MainActivity >/dev/null 2>&1 || true
+    # Đảm bảo ADB vẫn kết nối sau pm install (dex2oat hay làm rớt phiên ADB trên R1)
+    st_now=$(adb -s "$SERIAL" get-state 2>/dev/null | tr -d ' \r\n')
+    if [ "$st_now" != "device" ]; then
+        robust_adb_connect "$SERIAL" "$target_ip" >/dev/null 2>&1 || true
+    fi
+
+    # Dùng monkey LAUNCHER trước để gỡ chắc chắn trạng thái stopped=true/notLaunched=true trên bản cài sạch
+    adb -s "$SERIAL" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+    adb -s "$SERIAL" shell am start -n info.dourok.voicebot/info.dourok.voicebot.java.activities.MainActivity >/dev/null 2>&1 || true
     adb -s "$SERIAL" shell am broadcast -a info.dourok.voicebot.START >/dev/null 2>&1 || true
-    adb -s "$SERIAL" shell am broadcast -a android.intent.action.BOOT_COMPLETED >/dev/null 2>&1 || true
     adb -s "$SERIAL" shell am startservice -n info.dourok.voicebot/info.dourok.voicebot.java.services.BootStartService >/dev/null 2>&1 || true
 
-    # Chờ WebUI cổng 8081 sẵn sàng (thử tối đa 10 giây)
+    # Chờ WebUI cổng 8081 sẵn sàng (tối đa 16 giây)
+    webui_ready=0
     w_try=1
-    while [ "$w_try" -le 5 ]; do
+    while [ "$w_try" -le 8 ]; do
         sleep 2
         if test_r1_tcp_port "$target_ip" 8081 1; then
+            webui_ready=1
             break
         fi
+        st_loop=$(adb -s "$SERIAL" get-state 2>/dev/null | tr -d ' \r\n')
+        if [ "$st_loop" != "device" ]; then
+            adb connect "$SERIAL" >/dev/null 2>&1 || true
+            sleep 1
+        fi
+        adb -s "$SERIAL" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
         adb -s "$SERIAL" shell am start -n info.dourok.voicebot/info.dourok.voicebot.java.activities.MainActivity >/dev/null 2>&1 || true
         w_try=$((w_try + 1))
     done
@@ -1163,7 +1301,11 @@ do_execute_install() {
         else
             echo ">> Đã cập nhật AIBoxPlus thành công (giữ nguyên cấu hình & token)."
         fi
-        echo ">> Dịch vụ AI & WebUI (8081) của loa đang chạy!"
+        if [ "$webui_ready" = "1" ]; then
+            echo ">> Dịch vụ AI & WebUI (8081) của loa đang chạy!"
+        else
+            printf '%s>> [CẢNH BÁO] Cổng WebUI 8081 chưa phản hồi sau 16s. Hãy chờ thêm vài giây hoặc khởi động lại loa.%s\n' "$C_YELLOW" "$C_RESET"
+        fi
         echo ""
         printf '%s>> BƯỚC TIẾP THEO: CẤU HÌNH WIFI CHO LOA%s\n' "$C_YELLOW" "$C_RESET"
         printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
@@ -1183,6 +1325,7 @@ do_execute_install() {
             open "http://192.168.43.1:8081/wifi.html" >/dev/null 2>&1 || true
         fi
 
+        adb disconnect "$SERIAL" >/dev/null 2>&1 || true
         if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
             echo ""
             read_r1_input "Nhấn Enter để quay lại menu chính..." "" >/dev/null || true
@@ -1202,6 +1345,9 @@ do_execute_install() {
         echo ">> Đã cập nhật thành công AIBoxPlus (giữ nguyên dữ liệu & token)."
     fi
     printf '%s>> Bảng điều khiển WebUI: http://%s:8081/%s\n' "$C_CYAN" "$target_ip" "$C_RESET"
+    if [ "$webui_ready" != "1" ]; then
+        printf '%s>> [CẢNH BÁO] Cổng WebUI 8081 chưa phản hồi sau 16s. Hãy chọn khởi động lại loa bên dưới.%s\n' "$C_YELLOW" "$C_RESET"
+    fi
     printf '%s=============================================%s\n' "$C_GREEN" "$C_RESET"
 
     if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
@@ -1213,8 +1359,11 @@ do_execute_install() {
                 printf '%s>> Đã gửi lệnh khởi động lại loa.%s\n' "$C_GREEN" "$C_RESET"
                 ;;
         esac
+        adb disconnect "$SERIAL" >/dev/null 2>&1 || true
         echo ""
         read_r1_input "Nhấn Enter để quay lại menu chính..." "" >/dev/null || true
+    else
+        adb disconnect "$SERIAL" >/dev/null 2>&1 || true
     fi
     return 0
 }
@@ -1353,6 +1502,19 @@ run_ap_install() {
 # ------------------------------------------------------------------------------
 # 8C. KIỂM TRA & CẬP NHẬT FIRMWARE ROM PHICOMM R1 LÊN 3448 (OFFLINE-FIRST + ONLINE)
 # ------------------------------------------------------------------------------
+has_firmware_asset_local() {
+    rel_path="$1"
+    cache_name="$2"
+    url_rel=$(printf '%s' "$rel_path" | tr '\\' '/')
+    for d in "$SCRIPT_DIR" "$(pwd 2>/dev/null)"; do
+        [ -z "$d" ] && continue
+        [ "$d" = "/tmp" ] && continue
+        [ -s "$d/$url_rel" ] && return 0
+    done
+    [ -s "$CACHE_DIR/$cache_name" ] && return 0
+    return 1
+}
+
 get_firmware_asset() {
     rel_path="$1"
     cache_name="$2"
@@ -1500,21 +1662,55 @@ run_firmware_update() {
             ;;
     esac
 
+    fw_rel_zip="firmware/incremental-ota-${fw_ver}.zip"
+    fw_cache_zip="incremental-ota-${fw_ver}.zip"
+    ota_rel_txt="ota/ota-${fw_ver}.txt"
+    ota_cache_txt="ota-${fw_ver}.txt"
+
+    # Nếu đang ở AP Mode (192.168.43.1) mà thiếu file offline -> tạm chuyển về WiFi nhà có mạng để tải
+    need_ap_net_switch=0
+    if [ "$fw_ip" = "192.168.43.1" ]; then
+        if ! has_firmware_asset_local "new_EchoService.apk" "new_EchoService.apk" ||
+           ! has_firmware_asset_local "$fw_rel_zip" "$fw_cache_zip" ||
+           ! has_firmware_asset_local "$ota_rel_txt" "$ota_cache_txt"; then
+            need_ap_net_switch=1
+            adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+            echo ""
+            printf '%s==========================================================%s\n' "$C_YELLOW" "$C_RESET"
+            printf '%s  [AP MODE] Đang thiếu file Firmware cục bộ cho bản %s%s\n' "$C_YELLOW" "$fw_ver" "$C_RESET"
+            printf '%s==========================================================%s\n' "$C_YELLOW" "$C_RESET"
+            echo "  1. Chuyển thiết bị tạm về WiFi nhà (có Internet) để tải gói $fw_ver."
+            echo "  2. Sau khi tải xong vào cache, nối lại WiFi loa để script nạp."
+            read_r1_input "Nhấn Enter khi ĐÃ CÓ INTERNET để bắt đầu tải: " "" >/dev/null || true
+        fi
+    fi
+
     echo_apk=$(get_firmware_asset "new_EchoService.apk" "new_EchoService.apk") || {
         adb disconnect "$fw_serial" >/dev/null 2>&1 || true
         read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
         return 1
     }
-    fw_zip=$(get_firmware_asset "firmware/incremental-ota-${fw_ver}.zip" "incremental-ota-${fw_ver}.zip") || {
+    fw_zip=$(get_firmware_asset "$fw_rel_zip" "$fw_cache_zip") || {
         adb disconnect "$fw_serial" >/dev/null 2>&1 || true
         read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
         return 1
     }
-    ota_txt=$(get_firmware_asset "ota/ota-${fw_ver}.txt" "ota-${fw_ver}.txt") || {
+    ota_txt=$(get_firmware_asset "$ota_rel_txt" "$ota_cache_txt") || {
         adb disconnect "$fw_serial" >/dev/null 2>&1 || true
         read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
         return 1
     }
+
+    if [ "$need_ap_net_switch" = "1" ]; then
+        echo ""
+        printf '%s>> Đã tải xong gói Firmware %s! Hãy kết nối lại WiFi '\''Phicomm_R1_xxxx'\'' của loa.%s\n' "$C_GREEN" "$fw_ver" "$C_RESET"
+        read_r1_input "Nhấn Enter khi đã nối lại WiFi AP của loa: " "" >/dev/null || true
+        if ! robust_adb_connect "$fw_serial" "$fw_ip"; then
+            printf '%s>> [LỖI] Không kết nối lại được ADB tới %s.%s\n' "$C_RED" "$fw_serial" "$C_RESET"
+            read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+            return 1
+        fi
+    fi
 
     echo ""
     printf '%s>> [1/5] Chuẩn bị dịch vụ OTA (khôi phục otaservice & dọn cache)...%s\n' "$C_CYAN" "$C_RESET"
@@ -1533,7 +1729,7 @@ run_firmware_update() {
         read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
         return 1
     fi
-    pm_echo_out=$(adb -s "$fw_serial" shell /system/bin/pm install -r /data/local/tmp/new_EchoService.apk </dev/null 2>&1)
+    pm_echo_out=$(adb -s "$fw_serial" shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk </dev/null 2>&1)
     if ! printf '%s\n' "$pm_echo_out" | grep -qi "success"; then
         printf '%s\n' "$pm_echo_out"
         printf '%s>> [LỖI] Cài đặt new_EchoService.apk thất bại.%s\n' "$C_RED" "$C_RESET"
