@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.28",
+    "date": "2026-12-03",
+    "title": "Update sự ổn định",
+    "changes": [
+      "Update sự ổn định"
+    ]
+  },
+  {
     "version": "1.1.27",
     "date": "2026-12-03",
     "title": "Fix triệt để LED chờ & Music VU không cần ADB",
