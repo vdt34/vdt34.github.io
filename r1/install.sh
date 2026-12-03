@@ -708,14 +708,16 @@ EOF
             model=$(adb -s "$cand_ip:5555" shell getprop ro.product.model </dev/null 2>/dev/null | tr -d '\r\n')
             hostname=$(adb -s "$cand_ip:5555" shell getprop net.hostname </dev/null 2>/dev/null | tr -d '\r\n')
             aver=$(adb -s "$cand_ip:5555" shell getprop ro.build.version.release </dev/null 2>/dev/null | tr -d '\r\n')
+            fwver=$(adb -s "$cand_ip:5555" shell getprop ro.build.version.incremental </dev/null 2>/dev/null | tr -d '\r\n')
             adb disconnect "$cand_ip:5555" </dev/null >/dev/null 2>&1 || true
 
             [ -z "$model" ] && model="Phicomm R1"
             [ -z "$hostname" ] && hostname="Phicomm_R1"
             [ -z "$aver" ] && aver="5.1.1"
+            [ -z "$fwver" ] && fwver="Không rõ"
 
             # Đưa mọi thiết bị mở ADB cổng 5555 vào danh sách loa để chọn cài đặt
-            printf '%s|(ADB: 5555)|%s|%s|%s\n' "$cand_ip" "$hostname" "$model" "$aver" >> "$scan_tmp/result.txt"
+            printf '%s|(ADB: 5555)|%s|%s|%s|%s\n' "$cand_ip" "$hostname" "$model" "$aver" "$fwver" >> "$scan_tmp/result.txt"
         done < "$scan_tmp/adb_ips.txt"
     fi
 }
@@ -739,7 +741,7 @@ scan_speaker_ip() {
 
     TOTAL_FOUND=0
     if [ -s "$scan_tmp/result.txt" ]; then
-        while IFS='|' read -r ip_val port_info h_name m_name a_ver || [ -n "$ip_val" ]; do
+        while IFS='|' read -r ip_val port_info h_name m_name a_ver fw_ver || [ -n "$ip_val" ]; do
             ip_val=$(printf '%s' "$ip_val" | tr -d ' \r\n')
             port_info=$(printf '%s' "$port_info" | tr -d '\r\n')
             [ -z "$ip_val" ] && continue
@@ -756,14 +758,22 @@ scan_speaker_ip() {
         printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
         printf '%s  Tìm thấy: %s loa Phicomm R1%s\n\n' "$C_GREEN" "$TOTAL_FOUND" "$C_RESET"
         d_idx=1
-        while IFS='|' read -r s_ip s_ports h_name m_name a_ver || [ -n "$s_ip" ]; do
+        while IFS='|' read -r s_ip s_ports h_name m_name a_ver fw_ver || [ -n "$s_ip" ]; do
             s_ip=$(printf '%s' "$s_ip" | tr -d ' \r\n')
+            fw_ver=$(printf '%s' "$fw_ver" | tr -d ' \r\n')
             [ -z "$s_ip" ] && continue
-            printf '%s  [%d] Loa Phicomm R1%s\n' "$d_idx" "$C_RESET"
+            printf '  [%d] Loa Phicomm R1\n' "$d_idx"
             printf '%s      IP:       %s%s\n' "$C_YELLOW" "$s_ip" "$C_RESET"
             [ -n "$h_name" ] && printf '      Hostname: %s\n' "$h_name"
             [ -n "$m_name" ] && printf '      Model:    %s\n' "$m_name"
             [ -n "$a_ver" ] && printf '      Android:  %s\n' "$a_ver"
+            if [ "$fw_ver" = "3448" ]; then
+                printf '%s      Firmware: %s (Mới nhất ✓)%s\n' "$C_GREEN" "$fw_ver" "$C_RESET"
+            elif [ -n "$fw_ver" ] && [ "$fw_ver" -lt 3448 ] 2>/dev/null; then
+                printf '%s      Firmware: %s (Bản cũ - Nên cập nhật lên 3448 tránh lỗi LED!)%s\n' "$C_YELLOW" "$fw_ver" "$C_RESET"
+            elif [ -n "$fw_ver" ]; then
+                printf '      Firmware: %s\n' "$fw_ver"
+            fi
             echo ""
             d_idx=$((d_idx + 1))
         done < "$scan_tmp/result.txt"
@@ -1340,6 +1350,243 @@ run_ap_install() {
     return $?
 }
 
+# ------------------------------------------------------------------------------
+# 8C. KIỂM TRA & CẬP NHẬT FIRMWARE ROM PHICOMM R1 LÊN 3448 (OFFLINE-FIRST + ONLINE)
+# ------------------------------------------------------------------------------
+get_firmware_asset() {
+    rel_path="$1"
+    cache_name="$2"
+    url_rel=$(printf '%s' "$rel_path" | tr '\\' '/')
+
+    # 1. Ưu tiên dùng file cục bộ (offline) nếu có sẵn cạnh script hoặc thư mục hiện tại
+    for d in "$SCRIPT_DIR" "$(pwd 2>/dev/null)"; do
+        [ -z "$d" ] && continue
+        [ "$d" = "/tmp" ] && continue
+        local_file="$d/$url_rel"
+        if [ -s "$local_file" ]; then
+            printf '%s>> [OFFLINE] Dùng file cục bộ: %s%s\n' "$C_GREEN" "$url_rel" "$C_RESET" >&2
+            printf '%s' "$local_file"
+            return 0
+        fi
+    done
+
+    # 2. Kiểm tra bộ nhớ đệm đã tải sẵn trong CACHE_DIR
+    mkdir -p "$CACHE_DIR" 2>/dev/null || true
+    cache_file="$CACHE_DIR/$cache_name"
+    if [ -s "$cache_file" ]; then
+        printf '%s>> [CACHE] Dùng file đã tải sẵn: %s%s\n' "$C_GREEN" "$cache_name" "$C_RESET" >&2
+        printf '%s' "$cache_file"
+        return 0
+    fi
+
+    # 3. Fallback: tải trực tuyến từ máy chủ $BASE_URL
+    dl_url="$BASE_URL/$url_rel"
+    printf '%s>> [ONLINE] Đang tải %s từ máy chủ...%s\n' "$C_CYAN" "$url_rel" "$C_RESET" >&2
+    dl_ok=0
+    if command -v curl >/dev/null 2>&1; then
+        if curl -k -fsSL --connect-timeout 20 --max-time 240 "$dl_url" -o "$cache_file.tmp" 2>/dev/null; then
+            dl_ok=1
+        fi
+    elif command -v wget >/dev/null 2>&1; then
+        if wget -q --no-check-certificate --timeout=120 -O "$cache_file.tmp" "$dl_url" 2>/dev/null; then
+            dl_ok=1
+        fi
+    else
+        printf '%s>> [LỖI] Thiếu curl/wget để tải %s.%s\n' "$C_RED" "$url_rel" "$C_RESET" >&2
+        return 1
+    fi
+
+    if [ "$dl_ok" -eq 1 ] && [ -s "$cache_file.tmp" ]; then
+        mv -f "$cache_file.tmp" "$cache_file"
+        printf '%s>> [ONLINE] Đã tải xong %s%s\n' "$C_GREEN" "$url_rel" "$C_RESET" >&2
+        printf '%s' "$cache_file"
+        return 0
+    fi
+
+    rm -f "$cache_file.tmp" 2>/dev/null || true
+    printf '%s>> [LỖI] Không tìm thấy file cục bộ "%s" và không tải được từ %s.%s\n' "$C_RED" "$url_rel" "$dl_url" "$C_RESET" >&2
+    return 1
+}
+
+run_firmware_update() {
+    echo ""
+    printf '%s==========================================================%s\n' "$C_CYAN" "$C_RESET"
+    printf '%s   KIỂM TRA & CẬP NHẬT FIRMWARE ROM PHICOMM R1 (-> 3448)  %s\n' "$C_YELLOW" "$C_RESET"
+    printf '%s==========================================================%s\n' "$C_CYAN" "$C_RESET"
+    echo "  1) Quét tìm loa trong mạng LAN (Chế độ thường - Khuyên dùng)"
+    printf '%s     -> Không cần reset hay cài lại WiFi sau khi reboot%s\n' "$C_GRAY" "$C_RESET"
+    echo "  2) Kết nối qua WiFi của loa (AP Mode: 192.168.43.1)"
+    echo "  3) Nhập địa chỉ IP loa thủ công"
+    printf '%s  0) Quay lại menu chính%s\n' "$C_GRAY" "$C_RESET"
+    printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
+    src_pick=$(read_r1_input "Chọn cách kết nối [1-3, Mặc định: 1]: " "1")
+    src_pick=$(printf '%s' "$src_pick" | tr -d ' \r\n')
+    [ -z "$src_pick" ] && src_pick="1"
+    [ "$src_pick" = "0" ] && return 0
+
+    if ! ensure_adb; then
+        printf '%s>> [LỖI] Không thể khởi tạo công cụ ADB.%s\n' "$C_RED" "$C_RESET"
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+
+    fw_ip=""
+    if [ "$src_pick" = "2" ]; then
+        fw_ip="192.168.43.1"
+    elif [ "$src_pick" = "3" ]; then
+        fw_ip=$(read_r1_input "Nhập IP loa (vd 192.168.1.100): " "")
+        fw_ip=$(printf '%s' "$fw_ip" | tr -d ' \r\n')
+    else
+        select_target_speaker
+        fw_ip="$TARGET_IP"
+    fi
+
+    [ -z "$fw_ip" ] && return 1
+    fw_ip=${fw_ip%%:*}
+    fw_serial="${fw_ip}:5555"
+
+    echo ""
+    printf '%s>> Đang kết nối ADB tới %s...%s\n' "$C_CYAN" "$fw_serial" "$C_RESET"
+    if ! robust_adb_connect "$fw_serial" "$fw_ip"; then
+        printf '%s>> [LỖI] Không thể kết nối ADB tới %s.%s\n' "$C_RED" "$fw_serial" "$C_RESET"
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+
+    fw_ver=$(adb -s "$fw_serial" shell getprop ro.build.version.incremental </dev/null 2>/dev/null | tr -d '\r\n')
+    fw_host=$(adb -s "$fw_serial" shell getprop net.hostname </dev/null 2>/dev/null | tr -d '\r\n')
+    fw_model=$(adb -s "$fw_serial" shell getprop ro.product.model </dev/null 2>/dev/null | tr -d '\r\n')
+
+    echo ""
+    printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
+    printf '  Thiết bị:   %s (%s)\n' "$fw_host" "$fw_model"
+    printf '  Địa chỉ IP: %s\n' "$fw_ip"
+    printf '%s  Firmware:   %s%s\n' "$C_YELLOW" "$fw_ver" "$C_RESET"
+    printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
+
+    if [ "$fw_ver" = "3448" ]; then
+        printf '%s>> [OK] Loa đã ở phiên bản Firmware mới nhất (3448), không cần cập nhật!%s\n' "$C_GREEN" "$C_RESET"
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 0
+    fi
+
+    fw_next=""
+    fw_path_desc=""
+    case "$fw_ver" in
+        3119) fw_next="3166"; fw_path_desc="3119 -> 3166 -> 3331 -> 3448 (3 chặng)" ;;
+        3166) fw_next="3331"; fw_path_desc="3166 -> 3331 -> 3448 (2 chặng)" ;;
+        3174) fw_next="3318"; fw_path_desc="3174 -> 3318 -> 3331 -> 3448 (3 chặng)" ;;
+        3318) fw_next="3331"; fw_path_desc="3318 -> 3331 -> 3448 (2 chặng)" ;;
+        3331) fw_next="3448"; fw_path_desc="3331 -> 3448 (1 chặng cuối)" ;;
+        3415) fw_next="3448"; fw_path_desc="3415 -> 3448 (1 chặng cuối)" ;;
+        *)
+            printf '%s>> [CẢNH BÁO] Chưa có gói nâng cấp OTA cho phiên bản Firmware "%s".%s\n' "$C_YELLOW" "$fw_ver" "$C_RESET"
+            printf '%s   Các bản hỗ trợ: 3119, 3166, 3174, 3318, 3331, 3415 -> 3448.%s\n' "$C_GRAY" "$C_RESET"
+            adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+            read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+            return 1
+            ;;
+    esac
+
+    printf '%s>> Lộ trình nâng cấp: %s%s\n' "$C_CYAN" "$fw_path_desc" "$C_RESET"
+    printf '%s>> Chặng này sẽ nâng từ %s lên %s.%s\n' "$C_YELLOW" "$fw_ver" "$fw_next" "$C_RESET"
+    printf '%s   LƯU Ý: KHÔNG rút nguồn loa trong lúc loa đang tự cập nhật!%s\n' "$C_RED" "$C_RESET"
+    fw_conf=$(read_r1_input "Tiếp tục cập nhật Firmware chặng $fw_ver -> $fw_next? [Y/n]: " "y")
+    case "$fw_conf" in
+        n|N)
+            adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+            return 0
+            ;;
+    esac
+
+    echo_apk=$(get_firmware_asset "new_EchoService.apk" "new_EchoService.apk") || {
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    }
+    fw_zip=$(get_firmware_asset "firmware/incremental-ota-${fw_ver}.zip" "incremental-ota-${fw_ver}.zip") || {
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    }
+    ota_txt=$(get_firmware_asset "ota/ota-${fw_ver}.txt" "ota-${fw_ver}.txt") || {
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    }
+
+    echo ""
+    printf '%s>> [1/5] Chuẩn bị dịch vụ OTA (khôi phục otaservice & dọn cache)...%s\n' "$C_CYAN" "$C_RESET"
+    adb -s "$fw_serial" shell "am force-stop info.dourok.voicebot 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "/system/bin/pm unhide com.phicomm.speaker.otaservice 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "/system/bin/pm unhide com.phicomm.speaker.ijetty 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "/system/bin/pm unhide com.phicomm.speaker.netctl 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip 2>/dev/null; rm -rf /data/local/tmp/* 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "/system/bin/pm clear com.phicomm.speaker.otaservice 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "settings put secure install_non_market_apps 1 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+
+    printf '%s>> [2/5] Cài đặt dịch vụ hỗ trợ OTA (new_EchoService.apk)...%s\n' "$C_CYAN" "$C_RESET"
+    if ! adb -s "$fw_serial" push "$echo_apk" "/data/local/tmp/new_EchoService.apk" </dev/null; then
+        printf '%s>> [LỖI] Không đẩy được new_EchoService.apk lên loa.%s\n' "$C_RED" "$C_RESET"
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+    pm_echo_out=$(adb -s "$fw_serial" shell /system/bin/pm install -r /data/local/tmp/new_EchoService.apk </dev/null 2>&1)
+    if ! printf '%s\n' "$pm_echo_out" | grep -qi "success"; then
+        printf '%s\n' "$pm_echo_out"
+        printf '%s>> [LỖI] Cài đặt new_EchoService.apk thất bại.%s\n' "$C_RED" "$C_RESET"
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+    adb -s "$fw_serial" shell "rm -f /data/local/tmp/new_EchoService.apk 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell "am startservice com.phicomm.speaker.player/.EchoService 2>/dev/null" </dev/null >/dev/null 2>&1 || true
+
+    printf '%s>> [3/5] Đang đẩy gói Firmware incremental-ota-%s.zip lên loa...%s\n' "$C_CYAN" "$fw_ver" "$C_RESET"
+    if ! adb -s "$fw_serial" push "$fw_zip" "/sdcard/incremental-ota-${fw_ver}.zip" </dev/null; then
+        printf '%s>> [LỖI] Đẩy file Firmware lên loa thất bại.%s\n' "$C_RED" "$C_RESET"
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+
+    printf '%s>> [4/5] Đang đẩy cấu hình OTA (otaprop.txt)...%s\n' "$C_CYAN" "$C_RESET"
+    if ! adb -s "$fw_serial" push "$ota_txt" "/sdcard/otaprop.txt" </dev/null; then
+        printf '%s>> [LỖI] Đẩy file otaprop.txt lên loa thất bại.%s\n' "$C_RED" "$C_RESET"
+        adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+        read_r1_input "Nhấn Enter để quay lại menu: " "" >/dev/null || true
+        return 1
+    fi
+
+    printf '%s>> [5/5] Khởi động lại loa để tự động flash lên %s...%s\n' "$C_GREEN" "$fw_next" "$C_RESET"
+    adb -s "$fw_serial" reboot </dev/null >/dev/null 2>&1 || true
+    sleep 1
+    adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+
+    echo ""
+    printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
+    printf '%s        ĐÃ GỬI GÓI CẬP NHẬT FIRMWARE (%s -> %s)        %s\n' "$C_YELLOW" "$fw_ver" "$fw_next" "$C_RESET"
+    printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
+    if [ "$fw_ip" = "192.168.43.1" ]; then
+        printf '%s>> Chế độ AP: Sau khi loa khởi động lại, hãy cấu hình WiFi nhà cho loa%s\n' "$C_YELLOW" "$C_RESET"
+        printf '%s   để dịch vụ OTA tự động kích hoạt flash Firmware.%s\n' "$C_YELLOW" "$C_RESET"
+    else
+        echo ">> Chế độ LAN: Loa sẽ tự kết nối lại WiFi nhà và tự vào Recovery"
+        printf '   flash lên %s (mất khoảng 2-4 phút, KHÔNG rút nguồn).\n' "$fw_next"
+    fi
+    if [ "$fw_next" != "3448" ]; then
+        printf '%s>> Sau khi loa lên xong bản %s, chạy lại mục [5] để lên tiếp 3448!%s\n' "$C_CYAN" "$fw_next" "$C_RESET"
+    else
+        printf '%s>> Sau khi loa hoàn tất lên 3448, chọn mục [2] -> Cài mới (Clean Install)%s\n' "$C_CYAN" "$C_RESET"
+        printf '%s   để dọn dịch vụ OTA cũ và cài AI-Box Plus sạch sẽ.%s\n' "$C_CYAN" "$C_RESET"
+    fi
+    printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
+    read_r1_input "Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
+    return 0
+}
+
 show_menu() {
     echo ""
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
@@ -1354,12 +1601,14 @@ show_menu() {
     echo "  3) Cấu hình WiFi cho loa (chế độ AP 192.168.43.1)"
     printf '%s     -> Kết nối loa vào WiFi nhà sau khi reset%s\n' "$C_GRAY" "$C_RESET"
     echo ""
-    echo "  4) Quét tìm IP loa Phicomm R1 trong mạng LAN"
-    echo "  5) Thoát"
+    echo "  4) Quét tìm IP & Kiểm tra Firmware loa trong mạng LAN"
+    echo "  5) Kiểm tra & Cập nhật Firmware ROM lên 3448 (Fix lỗi LED)"
+    printf '%s     -> Ưu tiên file cục bộ, tự tải online nếu chưa có (LAN/AP)%s\n' "$C_GRAY" "$C_RESET"
+    echo "  6) Thoát"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-    CHOICE=$(read_r1_input "Chọn [1-5]: " "5")
+    CHOICE=$(read_r1_input "Chọn [1-6]: " "6")
     CHOICE=$(printf '%s' "$CHOICE" | tr -d ' \r\n')
-    [ -z "$CHOICE" ] && CHOICE="5"
+    [ -z "$CHOICE" ] && CHOICE="6"
 }
 
 # Xử lý tham số dòng lệnh trực tiếp (Automation / Scripts)
@@ -1409,12 +1658,15 @@ while :; do
             echo ""
             read_r1_input "   Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
             ;;
-        5|q|Q|exit)
+        5)
+            run_firmware_update
+            ;;
+        6|q|Q|exit)
             echo "Thoát chương trình."
             break
             ;;
         *)
-            printf '%sLựa chọn không hợp lệ. Vui lòng nhập số từ 1 đến 5.%s\n' "$C_YELLOW" "$C_RESET"
+            printf '%sLựa chọn không hợp lệ. Vui lòng nhập số từ 1 đến 6.%s\n' "$C_YELLOW" "$C_RESET"
             sleep 1
             ;;
     esac
