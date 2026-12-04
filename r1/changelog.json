@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.1.30",
+    "date": "2026-12-04",
+    "title": "Nâng cấp Trợ lý AI thông minh & sửa đồng bộ thời gian DLNA",
+    "changes": [
+      "Nâng cấp Gemini Live: giữ trọn câu cuối không bị hụt chữ, tự tắt đèn LED nghe đúng lúc tiếng Ting kết thúc câu và phát tiếng Tích mở mic ở các lượt hội thoại nối tiếp.",
+      "Tích hợp Google Search trực tiếp trong Gemini Live cùng công tắc bật/tắt trên WebUI và tối ưu system prompt trợ lý giọng nói tiếng Việt tự nhiên.",
+      "Thêm Trí nhớ dài hạn & ngữ cảnh gần đây (tự lọc API key/mật khẩu), Thói quen theo ngữ cảnh (chế độ ngủ, buổi sáng, thư giãn, tập trung) và sửa lỗi khôi phục SleepTimer khi khởi động lại loa trước khi đồng bộ NTP.",
+      "Sửa lỗi thanh thời gian DLNA bị đứng ở 0:00: đồng bộ vị trí đang phát (RelTime) liên tục vào DMR mỗi giây khi phát nhạc."
+    ]
+  },
+  {
     "version": "1.1.29",
     "date": "2026-12-03",
     "title": "Thêm hiệu ứng LED và tăng sự ổn định",
