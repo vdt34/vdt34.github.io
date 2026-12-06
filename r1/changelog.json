@@ -8,7 +8,11 @@
       "Nâng cấp điều khiển âm lượng loa R1 ngay trong /voice: chỉnh trực tiếp mọi lúc kể cả khi đang chờ (IDLE), đồng bộ mức loa thực tế, bỏ tự ép lên 80% và thêm tính năng tự trả lại âm lượng Media cũ sau khi kết thúc cuộc gọi.",
       "Ẩn gọn hướng dẫn cài chứng chỉ HTTPS/WSS (iPhone & Android) vào trong nút trạng thái WSS Connected ở góc trên.",
       "Sửa lỗi đứng 85% khi bấm Cập nhật ngay (OTA thủ công trên WebUI) bằng cách sao chép APK sang /data/local/tmp trước khi cài đặt.",
-      "Tối ưu độ ổn định sau kiểm toán: bọc an toàn try/catch cho thư viện native DLNA/AirPlay, dọn 15 class code thừa, sửa trường tương thích Android 5.1.1 (API 22) và bổ sung tự trả âm lượng Media phía loa khi rớt mạng."
+      "Tối ưu độ ổn định sau kiểm toán: bọc an toàn try/catch cho thư viện native DLNA/AirPlay, dọn 15 class code thừa, sửa trường tương thích Android 5.1.1 (API 22) và bổ sung tự trả âm lượng Media phía loa khi rớt mạng.",
+      "Bật lại bộ khuếch đại/AGC (MicEnhancer) cho luồng nghe từ loa trên /voice giúp âm thanh thu rõ và lớn hơn trên điện thoại/laptop.",
+      "Cho phép lưu và dùng Não Custom AI (Ollama / server nội bộ) không cần nhập API Key.",
+      "Thiết kế lại Tab System dạng lưới nút pill cố định đồng bộ (gộp Tự động hóa & Bảo mật vào Mạng/Hệ thống, thu gọn tự động khi chuyển mục ở cả Tích hợp nâng cao).",
+      "Loại bỏ MCP tool R1_youtube_music_playlist bị lỗi im lặng và điều hướng yêu cầu liên khúc/playlist về R1_youtube_music_play."
     ]
   },
   {
