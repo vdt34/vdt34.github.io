@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.1.31",
+    "date": "2026-12-06",
+    "title": "Thiết kế lại trang Đàm thoại /voice & sửa cài đặt OTA thủ công mượt mà",
+    "changes": [
+      "Thiết kế lại toàn bộ giao diện /voice: bỏ thanh âm lượng điện thoại dư thừa, thay bằng nút Khuếch đại thu (+6dB) và Tắt mic điện thoại; bổ sung chế độ Nhấn & giữ để nói (Push-to-Talk) chống hú phòng nhỏ.",
+      "Nâng cấp điều khiển âm lượng loa R1 ngay trong /voice: chỉnh trực tiếp mọi lúc kể cả khi đang chờ (IDLE), đồng bộ mức loa thực tế, bỏ tự ép lên 80% và thêm tính năng tự trả lại âm lượng Media cũ sau khi kết thúc cuộc gọi.",
+      "Ẩn gọn hướng dẫn cài chứng chỉ HTTPS/WSS (iPhone & Android) vào trong nút trạng thái WSS Connected ở góc trên.",
+      "Sửa lỗi đứng 85% khi bấm Cập nhật ngay (OTA thủ công trên WebUI) bằng cách sao chép APK sang /data/local/tmp trước khi cài đặt."
+    ]
+  },
+  {
     "version": "1.1.30",
     "date": "2026-12-04",
     "title": "Nâng cấp Trợ lý AI thông minh & sửa đồng bộ thời gian DLNA",
