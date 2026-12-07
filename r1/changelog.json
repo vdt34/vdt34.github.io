@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.1.32",
+    "date": "2026-12-07",
+    "title": "Hợp nhất hệ thống LED, Chat im lặng, tối ưu Micro WebRTC APM & chống giật TTS XiaoZhi",
+    "changes": [
+      "Hợp nhất toàn bộ hiệu ứng LED sang daemon r1-led-ring duy nhất, đồng bộ LED Theo nhạc thời gian thực qua Visualizer FFT, tự động đồng bộ độ sáng LED theo âm lượng loa (Vol 0 = 8% đến Vol 15 = 100%) và bố cục lại 9 nút LED thành lưới 3×3 gọn gàng.",
+      "Gộp giao diện WebUI còn 3 tab chính (Media • Chat • System): đưa nút Đèn LED vào thanh công cụ nhanh của Media Player và chuyển cài đặt Micro dạng popover gọn, tương phản cao vào góc trên thanh Chat.",
+      "Thêm chế độ Chat im lặng mặc định (🔇/🔊 trên thanh Chat): nhắn tin trả chữ im lặng không mở mic, không nháy đèn, không phát tiếng đè nhạc đang nghe; bấm 🔊 khi muốn loa đọc to.",
+      "Tối ưu toàn bộ pipeline Micro thuần WebRTC APM (HPF + NS vừa + AGC2): gỡ bỏ 4-Mic OEM/RNNoise/Noise Gate cũ, sửa lỗi chạy trùng WebRTC APM & AGC trên /voice, giảm trễ cắt âm đầu sau từ khóa đánh thức và vá rò rỉ AudioEffect trên MicroWakeWordDetector.",
+      "Thêm tự đóng phiên XiaoZhi khi im lặng (9.5s không nói / 15s kẹt sau nói) và tăng đệm AudioTrack lên 600ms + pre-buffer 3 gói Opus giúp tiếng đọc TTS XiaoZhi mượt mà, hết giật khựng.",
+      "Tối ưu khung Chat trên điện thoại (tự co gọn phía trên bàn phím, sửa giật lag trên iPhone Safari) và dọn sạch toàn bộ code thừa Live2D, ảnh nền chat và tab Control cũ."
+    ]
+  },
+  {
     "version": "1.1.31",
     "date": "2026-12-06",
     "title": "Thiết kế lại trang Đàm thoại /voice & sửa cài đặt OTA thủ công mượt mà",
