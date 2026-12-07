@@ -12,7 +12,10 @@
       "Bật lại bộ khuếch đại/AGC (MicEnhancer) cho luồng nghe từ loa trên /voice giúp âm thanh thu rõ và lớn hơn trên điện thoại/laptop.",
       "Cho phép lưu và dùng Não Custom AI (Ollama / server nội bộ) không cần nhập API Key.",
       "Thiết kế lại Tab System dạng lưới nút pill cố định đồng bộ (gộp Tự động hóa & Bảo mật vào Mạng/Hệ thống, thu gọn tự động khi chuyển mục ở cả Tích hợp nâng cao).",
-      "Loại bỏ MCP tool R1_youtube_music_playlist bị lỗi im lặng và điều hướng yêu cầu liên khúc/playlist về R1_youtube_music_play."
+      "Loại bỏ MCP tool R1_youtube_music_playlist bị lỗi im lặng và điều hướng yêu cầu liên khúc/playlist về R1_youtube_music_play.",
+      "Đồng bộ tiếng Tích mở mic & Ting nghe xong trên tất cả các lượt hội thoại (Gemini Live, Gemini Flash, Custom AI, XiaoZhi) và tự ẩn tool thời tiết/tin tức cũ khi Gemini bật Google Search.",
+      "Mở rộng thanh Chống nhầm lệnh lên tối đa 10 và cập nhật mặc định cài sạch (Độ nhạy 0.95, Tiếng ting 100%, 4-Mic OEM tắt, Khử vọng tắt, Thu nguyên bản 4-Mic, MCP Zalo Bot & Nhà thông minh mặc định tắt).",
+      "Sửa lỗi Console WebUI lặp 404 ảnh bìa DLNA (/media/.../cover) và bỏ lệnh WS cũ wake_sound_get_state."
     ]
   },
   {
