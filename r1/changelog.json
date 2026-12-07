@@ -11,22 +11,10 @@
   {
     "version": "1.1.31",
     "date": "2026-12-06",
-    "title": "Thiết kế lại trang Đàm thoại /voice & sửa cài đặt OTA thủ công mượt mà",
+    "title": "Thiết kế lại /voice, giao diện Media Vinyl & sửa OTA",
     "changes": [
-      "Thiết kế lại toàn bộ giao diện /voice: bỏ thanh âm lượng điện thoại dư thừa, thay bằng nút Khuếch đại thu (+6dB) và Tắt mic điện thoại; bổ sung chế độ Nhấn & giữ để nói (Push-to-Talk) chống hú phòng nhỏ.",
-      "Nâng cấp điều khiển âm lượng loa R1 ngay trong /voice: chỉnh trực tiếp mọi lúc kể cả khi đang chờ (IDLE), đồng bộ mức loa thực tế, bỏ tự ép lên 80% và thêm tính năng tự trả lại âm lượng Media cũ sau khi kết thúc cuộc gọi.",
-      "Ẩn gọn hướng dẫn cài chứng chỉ HTTPS/WSS (iPhone & Android) vào trong nút trạng thái WSS Connected ở góc trên.",
-      "Sửa lỗi đứng 85% khi bấm Cập nhật ngay (OTA thủ công trên WebUI) bằng cách sao chép APK sang /data/local/tmp trước khi cài đặt.",
-      "Tối ưu độ ổn định sau kiểm toán: bọc an toàn try/catch cho thư viện native DLNA/AirPlay, dọn 15 class code thừa, sửa trường tương thích Android 5.1.1 (API 22) và bổ sung tự trả âm lượng Media phía loa khi rớt mạng.",
-      "Bật lại bộ khuếch đại/AGC (MicEnhancer) cho luồng nghe từ loa trên /voice giúp âm thanh thu rõ và lớn hơn trên điện thoại/laptop.",
-      "Cho phép lưu và dùng Não Custom AI (Ollama / server nội bộ) không cần nhập API Key.",
-      "Thiết kế lại Tab System dạng lưới nút pill cố định đồng bộ (gộp Tự động hóa & Bảo mật vào Mạng/Hệ thống, thu gọn tự động khi chuyển mục ở cả Tích hợp nâng cao).",
-      "Loại bỏ MCP tool R1_youtube_music_playlist bị lỗi im lặng và điều hướng yêu cầu liên khúc/playlist về R1_youtube_music_play.",
-      "Đồng bộ tiếng Tích mở mic & Ting nghe xong trên tất cả các lượt hội thoại (Gemini Live, Gemini Flash, Custom AI, XiaoZhi) và tự ẩn tool thời tiết/tin tức cũ khi Gemini bật Google Search.",
-      "Mở rộng thanh Chống nhầm lệnh lên tối đa 10 và cập nhật mặc định cài sạch (Độ nhạy 0.95, Tiếng ting 100%, 4-Mic OEM tắt, Khử vọng tắt, Thu nguyên bản 4-Mic, MCP Zalo Bot & Nhà thông minh mặc định tắt).",
-      "Sửa lỗi Console WebUI lặp 404 ảnh bìa DLNA (/media/.../cover) và bỏ lệnh WS cũ wake_sound_get_state.",
-      "Nâng cấp giao diện Media Now-Playing: đĩa than Vinyl xoay mượt (dừng đúng góc khi Pause), vầng sáng hào quang vàng kim, nền kính mờ chuyển động chậm, chạy chữ thông minh (Smart Marquee) cho tên bài dài và làm sáng tab nguồn nhạc (YouTube/Zing/Đã lưu/VOV/DLNA) kiểu Gold Glow.",
-      "Tối ưu trải nghiệm hội thoại giọng nói: khóa mềm 320ms đầu mic lượt 2+ tránh tiếng Tích lọt vào STT XiaoZhi, cân bằng âm lượng tiếng Tích/Ting đều và êm giữa các lượt, đồng bộ bật/tắt đèn xanh theo nhịp Tích/Ting, rút gọn mô tả MCP tool tiết kiệm ~45% token và hỗ trợ đóng phiên tự nhiên khi nói cảm ơn/tạm biệt."
+      "Thiết kế lại trang Đàm thoại /voice (Push-to-Talk, chỉnh âm lượng loa trực tiếp) và nâng cấp giao diện Media đĩa than Vinyl cùng lưới nút Tab System gọn gàng.",
+      "Sửa lỗi đứng 85% khi cập nhật OTA thủ công, hỗ trợ Custom AI/Ollama không cần API Key và tối ưu tiếng Tích/Ting hội thoại."
     ]
   },
   {
@@ -34,10 +22,8 @@
     "date": "2026-12-04",
     "title": "Nâng cấp Trợ lý AI thông minh & sửa đồng bộ thời gian DLNA",
     "changes": [
-      "Nâng cấp Gemini Live: giữ trọn câu cuối không bị hụt chữ, tự tắt đèn LED nghe đúng lúc tiếng Ting kết thúc câu và phát tiếng Tích mở mic ở các lượt hội thoại nối tiếp.",
-      "Tích hợp Google Search trực tiếp trong Gemini Live cùng công tắc bật/tắt trên WebUI và tối ưu system prompt trợ lý giọng nói tiếng Việt tự nhiên.",
-      "Thêm Trí nhớ dài hạn & ngữ cảnh gần đây (tự lọc API key/mật khẩu), Thói quen theo ngữ cảnh (chế độ ngủ, buổi sáng, thư giãn, tập trung) và sửa lỗi khôi phục SleepTimer khi khởi động lại loa trước khi đồng bộ NTP.",
-      "Sửa lỗi thanh thời gian DLNA bị đứng ở 0:00: đồng bộ vị trí đang phát (RelTime) liên tục vào DMR mỗi giây khi phát nhạc."
+      "Nâng cấp Gemini Live tích hợp Google Search, giữ trọn câu cuối và bổ sung Trí nhớ dài hạn cùng Thói quen theo ngữ cảnh.",
+      "Sửa lỗi thanh thời gian DLNA đứng ở 0:00 và khôi phục hẹn giờ ngủ chính xác sau khi khởi động lại loa."
     ]
   },
   {
@@ -85,10 +71,8 @@
     "date": "2026-12-01",
     "title": "Loa thông minh AI Phicomm R1 — Trợ lý giọng nói tiếng Việt đa mô hình",
     "changes": [
-      "Hỗ trợ đa Não AI linh hoạt: XiaoZhi, Google Gemini (Live đối thoại trực tiếp độ trễ thấp & Flash tìm kiếm trực tuyến) và Custom AI (Groq, Ollama, OpenRouter, DeepSeek, OpenAI).",
-      "Thu âm 4-Mic nhạy bén, phản hồi âm thanh Ting/Tích êm dịu, quản lý công cụ MCP bật/tắt linh hoạt giúp tiết kiệm token và điều khiển thiết bị thông minh (Home Assistant, Tuya Local, Zalo Bot, đèn LED).",
-      "Giải trí toàn diện: phát nhạc trực tuyến (Zing MP3, YouTube Music), Radio VOV, DLNA/AirPlay, bộ lọc âm thanh Equalizer 31-Band Native 18 chế độ, hẹn giờ tắt nhạc và đồng bộ đa loa Stereo.",
-      "Tự động hóa thông minh: Bản tin buổi sáng (thời tiết & tin tức), Chế độ ban đêm, báo thức, nhắc lịch và giao diện quản trị WebUI hiện đại hỗ trợ sao lưu/khôi phục toàn bộ cấu hình."
+      "Hỗ trợ đa Não AI (XiaoZhi, Gemini Live/Flash, Custom AI/Ollama), điều khiển nhà thông minh (Home Assistant, Tuya, Zalo Bot, LED) và quản lý MCP linh hoạt.",
+      "Giải trí đa nguồn (YouTube, Zing MP3, VOV, DLNA/AirPlay), EQ 31-Band Native, ghép loa Stereo, tự động hóa bản tin sáng/báo thức và giao diện WebUI quản trị đầy đủ."
     ]
   }
 ]
