@@ -16,7 +16,8 @@
       "Đồng bộ tiếng Tích mở mic & Ting nghe xong trên tất cả các lượt hội thoại (Gemini Live, Gemini Flash, Custom AI, XiaoZhi) và tự ẩn tool thời tiết/tin tức cũ khi Gemini bật Google Search.",
       "Mở rộng thanh Chống nhầm lệnh lên tối đa 10 và cập nhật mặc định cài sạch (Độ nhạy 0.95, Tiếng ting 100%, 4-Mic OEM tắt, Khử vọng tắt, Thu nguyên bản 4-Mic, MCP Zalo Bot & Nhà thông minh mặc định tắt).",
       "Sửa lỗi Console WebUI lặp 404 ảnh bìa DLNA (/media/.../cover) và bỏ lệnh WS cũ wake_sound_get_state.",
-      "Nâng cấp giao diện Media Now-Playing: đĩa than Vinyl xoay mượt (dừng đúng góc khi Pause), vầng sáng hào quang vàng kim, nền kính mờ chuyển động chậm, chạy chữ thông minh (Smart Marquee) cho tên bài dài và làm sáng tab nguồn nhạc (YouTube/Zing/Đã lưu/VOV/DLNA) kiểu Gold Glow."
+      "Nâng cấp giao diện Media Now-Playing: đĩa than Vinyl xoay mượt (dừng đúng góc khi Pause), vầng sáng hào quang vàng kim, nền kính mờ chuyển động chậm, chạy chữ thông minh (Smart Marquee) cho tên bài dài và làm sáng tab nguồn nhạc (YouTube/Zing/Đã lưu/VOV/DLNA) kiểu Gold Glow.",
+      "Tối ưu trải nghiệm hội thoại giọng nói: khóa mềm 320ms đầu mic lượt 2+ tránh tiếng Tích lọt vào STT XiaoZhi, cân bằng âm lượng tiếng Tích/Ting đều và êm giữa các lượt, đồng bộ bật/tắt đèn xanh theo nhịp Tích/Ting, rút gọn mô tả MCP tool tiết kiệm ~45% token và hỗ trợ đóng phiên tự nhiên khi nói cảm ơn/tạm biệt."
     ]
   },
   {
