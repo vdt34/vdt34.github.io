@@ -1,17 +1,5 @@
 [
   {
-    "version": "1.1.32",
-    "date": "2026-12-07",
-    "title": "Giao diện 3 tab siêu gọn, hợp nhất LED sáng theo Volume & tối ưu Micro AI",
-    "changes": [
-      "Hợp nhất toàn bộ 9 hiệu ứng LED về 1 daemon duy nhất r1-led-ring (:23163) độc lập hoàn toàn khỏi 4-Mic OEM; đổi chế độ Giọng nói thành Mặc định (sáng tĩnh theo màu chọn) xếp lưới 3×3 và giữ Cầu vồng 15 bóng rực rỡ ở mọi mức âm lượng.",
-      "Tự động đồng bộ độ sáng LED theo âm lượng Media (Vol 0 = sáng mờ nhẹ 8% → Vol 15 = 100%, cố định tốc độ mượt chuẩn 3/5) và nối luồng FFT thời gian thực từ Visualizer(0) vào hiệu ứng Theo nhạc.",
-      "Gom WebUI xuống còn đúng 3 tab (Media • Chat • System): thêm nút Đèn LED ngay trong trình phát Media, đưa bảng Micro dạng Popover nổi góc phải (tương phản cao) vào tiêu đề Chat, rút gọn tiêu đề thành Chat, bỏ code ảnh nền khung chat và tự co khung Chat phía trên bàn phím điện thoại (visualViewport) giữ nguyên thanh Chat + Micro.",
-      "Dọn gọn luồng Micro về AudioRecord + AK7755 Hardware Gain + WebRTC APM (HPF + NS vừa + AGC2 kéo giọng xa) với 1 công tắc Lọc AI bật/tắt tức thì cho cả AI lẫn /voice; gỡ bỏ 4-Mic OEM UI, Thu thử 4s và thư viện dư thừa.",
-      "Thêm bộ bảo vệ R1XiaozhiIdleGuard tự đóng phiên XiaoZhi sạch sau 9.5 giây im lặng (hoặc 15 giây chờ phản hồi) để tránh đèn xanh treo chờ hết phiên."
-    ]
-  },
-  {
     "version": "1.1.31",
     "date": "2026-12-06",
     "title": "Thiết kế lại trang Đàm thoại /voice & sửa cài đặt OTA thủ công mượt mà",
