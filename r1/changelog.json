@@ -1,78 +1,12 @@
 [
   {
-    "version": "1.1.32",
-    "date": "2026-12-07",
-    "title": "Nâng cấp LED, Chat im lặng & tối ưu Mic/Âm thanh",
+    "version": "1.1.33",
+    "date": "2026-12-08",
+    "title": "Loa thông minh AI Phicomm R1 — Hướng dẫn sử dụng",
     "changes": [
-      "Hợp nhất hệ thống LED đồng bộ theo nhạc và âm lượng, gộp giao diện gọn 3 tab cùng chế độ Chat im lặng mặc định (🔇/🔊).",
-      "Tối ưu micro WebRTC APM giảm cắt âm đầu, chống giật tiếng đọc TTS XiaoZhi và dọn sạch code thừa."
-    ]
-  },
-  {
-    "version": "1.1.31",
-    "date": "2026-12-06",
-    "title": "Thiết kế lại /voice, giao diện Media Vinyl & sửa OTA",
-    "changes": [
-      "Thiết kế lại trang Đàm thoại /voice (Push-to-Talk, chỉnh âm lượng loa trực tiếp) và nâng cấp giao diện Media đĩa than Vinyl cùng lưới nút Tab System gọn gàng.",
-      "Sửa lỗi đứng 85% khi cập nhật OTA thủ công, hỗ trợ Custom AI/Ollama không cần API Key và tối ưu tiếng Tích/Ting hội thoại."
-    ]
-  },
-  {
-    "version": "1.1.30",
-    "date": "2026-12-04",
-    "title": "Nâng cấp Trợ lý AI thông minh & sửa đồng bộ thời gian DLNA",
-    "changes": [
-      "Nâng cấp Gemini Live tích hợp Google Search, giữ trọn câu cuối và bổ sung Trí nhớ dài hạn cùng Thói quen theo ngữ cảnh.",
-      "Sửa lỗi thanh thời gian DLNA đứng ở 0:00 và khôi phục hẹn giờ ngủ chính xác sau khi khởi động lại loa."
-    ]
-  },
-  {
-    "version": "1.1.29",
-    "date": "2026-12-03",
-    "title": "Thêm hiệu ứng LED và tăng sự ổn định",
-    "changes": [
-      "Thêm hiệu ứng LED và tăng sự ổn định"
-    ]
-  },
-  {
-    "version": "1.1.28",
-    "date": "2026-12-03",
-    "title": "Update sự ổn định",
-    "changes": [
-      "Update sự ổn định"
-    ]
-  },
-  {
-    "version": "1.1.27",
-    "date": "2026-12-03",
-    "title": "Fix triệt để LED chờ & Music VU không cần ADB",
-    "changes": [
-      "Tự động khởi chạy dịch vụ LED (:23162) trực tiếp trong thư mục nội bộ của ứng dụng khi ADB :5555 bận hoặc không khả dụng, giúp LED chờ và LED nháy theo nhạc sáng ngay lập tức trên mọi loa cài mới."
-    ]
-  },
-  {
-    "version": "1.1.26",
-    "date": "2026-12-03",
-    "title": "Fix LED & Music VU trên loa cài mới",
-    "changes": [
-      "Luôn khởi chạy dịch vụ LED (:23162) ngay cả khi công tắc 4-Mic OEM đang tắt, khắc phục lỗi đèn LED chờ và nháy theo nhạc không sáng trên loa cài mới."
-    ]
-  },
-  {
-    "version": "1.1.25",
-    "date": "2026-12-02",
-    "title": "Update UI Web",
-    "changes": [
-      "Update UI Web"
-    ]
-  },
-  {
-    "version": "1.1.24",
-    "date": "2026-12-01",
-    "title": "Loa thông minh AI Phicomm R1 — Trợ lý giọng nói tiếng Việt đa mô hình",
-    "changes": [
-      "Hỗ trợ đa Não AI (XiaoZhi, Gemini Live/Flash, Custom AI/Ollama), điều khiển nhà thông minh (Home Assistant, Tuya, Zalo Bot, LED) và quản lý MCP linh hoạt.",
-      "Giải trí đa nguồn (YouTube, Zing MP3, VOV, DLNA/AirPlay), EQ 31-Band Native, ghép loa Stereo, tự động hóa bản tin sáng/báo thức và giao diện WebUI quản trị đầy đủ."
+      "Nút bấm & vòng xoay trên đỉnh loa: Xoay vòng tròn theo chiều kim đồng hồ để tăng âm lượng, ngược chiều để giảm âm lượng; bấm nút 1 lần để bật/tắt nghe trợ lý AI (hoặc ngắt khi loa đang nói); bấm 2 lần để bật/tắt gọi đánh thức 'OK Nabu'; bấm 3 lần để bật/tắt Bluetooth; nhấn giữ 2 giây để dừng nhạc hoặc bật/tắt đèn; nhấn giữ 6 giây để bật chế độ phát WiFi (AP Mode) cài lại mạng.",
+      "Khẩu lệnh giọng nói (gọi 'OK Nabu' rồi nói): Mở nhạc YouTube/Zing MP3 ('Mở nhạc...'), mở đài VOV ('Mở VOV1 / VOV Giao thông'), chỉnh âm lượng, hẹn giờ tắt nhạc, đặt báo thức, đổi màu/hiệu ứng đèn LED, hỏi thời tiết & tin tức, đọc bản tin buổi sáng, điều khiển nhà thông minh (Home Assistant/Tuya), nhắn Zalo và hỏi 'Hướng dẫn sử dụng loa / Thông tin thiết bị' để loa tự đọc lại hướng dẫn cùng địa chỉ IP.",
+      "Trang quản trị WebUI (mở trình duyệt nhập http://<IP-loa>:8081): Gồm 3 tab gọn nhẹ — Media (phát nhạc YouTube/Zing/VOV/DLNA, EQ 31-Band, Bluetooth/AirPlay/Stereo đa loa, hẹn giờ ngủ, 9 hiệu ứng LED đồng bộ theo nhạc và âm lượng), Chat (nhắn tin trực tiếp chế độ im lặng mặc định 🔇/🔊, chỉnh nhanh Micro & Đánh thức) và System (chọn Não AI XiaoZhi / Gemini Live & Flash / Custom AI Ollama, tích hợp nhà thông minh, cập nhật OTA và đàm thoại 2 chiều /voice)."
     ]
   }
 ]
