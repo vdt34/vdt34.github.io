@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.34",
+    "date": "2026-12-09",
+    "title": "Khắc phục cắt âm đầu & cải thiện khung Chat",
+    "changes": [
+      "Khắc phục cắt âm đầu khi gọi trợ lý và Gemini Live, chống lặp lịch sử Chat khi nối lại mạng và bổ sung ngày giờ tin nhắn."
+    ]
+  },
+  {
     "version": "1.1.33",
     "date": "2026-12-08",
     "title": "Loa thông minh AI Phicomm R1 — Hướng dẫn sử dụng",
