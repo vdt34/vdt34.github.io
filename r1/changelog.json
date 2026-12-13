@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.36",
+    "date": "2026-12-13",
+    "changes": [
+      "Nâng cấp lọc nhiễu mic sang GTCRN AI + HPF 130 Hz + Neural VAD và hỗ trợ chỉnh Gain Mic trực tiếp.",
+      "Thay nhạc báo thức nhẹ nhàng kiểu iPhone, gọn nhẹ hơn."
+    ]
+  },
+  {
     "version": "1.1.35",
     "date": "2026-12-10",
     "description": "Fix TTS"
