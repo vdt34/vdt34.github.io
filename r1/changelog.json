@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.37",
+    "date": "2026-12-14",
+    "changes": [
+      "Bổ sung tra cứu giá vàng, ngoại tệ, xăng dầu, xổ số, bản tin buổi sáng, đếm ngược, nhắc việc (TTS loa) và bộ đàm liên phòng LAN.",
+      "Hỗ trợ bỏ qua tạo mật khẩu khi cài sạch và tự động chuẩn hóa múi giờ Việt Nam (GMT+7)."
+    ]
+  },
+  {
     "version": "1.1.36",
     "date": "2026-12-13",
     "changes": [
