@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.39",
+    "date": "2026-12-14",
+    "changes": [
+      "Tự động khởi chạy lại dịch vụ AI/Xiaozhi sau khi cài đặt Wi-Fi bằng sóng âm hoặc AP Mode để loa nhận lệnh nghe ngay không cần reboot.",
+      "Gọn nhẹ trang cấu hình Wi-Fi AP (bỏ mục quét Wi-Fi thừa, hiển thị rõ ký tự mật khẩu và bỏ trang wifi.html cũ)."
+    ]
+  },
+  {
     "version": "1.1.38",
     "date": "2026-12-14",
     "changes": [
