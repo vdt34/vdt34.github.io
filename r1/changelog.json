@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.40",
+    "date": "2026-12-15",
+    "changes": [
+      "Khắc phục triệt để tra cứu Giá vàng SJC (đọc chuẩn triệu đồng/lượng), Giá xăng dầu Petrolimex và Xổ số 3 miền trên Android 5.1.1.",
+      "Đổi đọc IP sau cài đặt sóng âm sang MP3 offline, cập nhật giọng hướng dẫn AP + tối ưu nén âm thanh giúp APK nhẹ hơn ~1.2 MB."
+    ]
+  },
+  {
     "version": "1.1.39",
     "date": "2026-12-14",
     "changes": [

@@ -336,10 +336,13 @@ send_wifi_config() {
     if test_r1_tcp_port "$target_ip" 8081 2; then
         target_ports="8081"
     fi
+    if test_r1_tcp_port "$target_ip" 8989 2; then
+        target_ports="$target_ports 8989"
+    fi
     if test_r1_tcp_port "$target_ip" 8089 2; then
         target_ports="$target_ports 8089"
     fi
-    [ -z "$target_ports" ] && target_ports="8081 8089"
+    [ -z "$target_ports" ] && target_ports="8081 8989 8089"
 
     for p in $target_ports; do
         printf '%s>> Đang gửi cấu hình tới http://%s:%s/api/configwifi...%s\n' "$C_CYAN" "$target_ip" "$p" "$C_RESET"
@@ -389,13 +392,13 @@ run_wifi_config() {
     fi
 
     echo ""
-    printf '%s>> Đang kiểm tra kết nối tới loa (192.168.43.1:8081 / 8089)...%s\n' "$C_CYAN" "$C_RESET"
+    printf '%s>> Đang kiểm tra kết nối tới loa (192.168.43.1:8081 / 8989 / 8089)...%s\n' "$C_CYAN" "$C_RESET"
     port_8081_open=0
     port_8089_open=0
     if test_r1_tcp_port "192.168.43.1" 8081 2; then
         port_8081_open=1
     fi
-    if test_r1_tcp_port "192.168.43.1" 8089 2; then
+    if test_r1_tcp_port "192.168.43.1" 8989 2 || test_r1_tcp_port "192.168.43.1" 8089 2; then
         port_8089_open=1
     fi
 
