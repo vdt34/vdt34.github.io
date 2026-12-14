@@ -361,27 +361,31 @@ send_wifi_config() {
 }
 
 run_wifi_config() {
+    from_ap_install="${1:-0}"
     echo ""
     printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
     printf '%s  CẤU HÌNH WIFI CHO LOA (CHẾ ĐỘ AP 192.168.43.1)%s\n' "$C_YELLOW" "$C_RESET"
     printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
-    # Nếu chưa có file APK cục bộ/cache thì tải sẵn lúc máy/điện thoại còn Internet
-    if [ "$R1_DRYRUN" != "1" ]; then
-        pre_local=$(get_local_ai_apk 2>/dev/null || true)
-        pre_cache="$CACHE_DIR/ai-box-plus-app.apk"
-        if [ -z "$pre_local" ] && [ ! -s "$pre_cache" ]; then
-            printf '%s>> Đang tải sẵn AI-Box Plus (khi còn Internet) để mở cổng WiFi 8081...%s\n' "$C_CYAN" "$C_RESET"
-            ensure_apk 0 >/dev/null 2>&1 || true
+
+    if [ "$from_ap_install" != "1" ]; then
+        # Nếu chưa có file APK cục bộ/cache thì tải sẵn lúc máy/điện thoại còn Internet
+        if [ "$R1_DRYRUN" != "1" ]; then
+            pre_local=$(get_local_ai_apk 2>/dev/null || true)
+            pre_cache="$CACHE_DIR/ai-box-plus-app.apk"
+            if [ -z "$pre_local" ] && [ ! -s "$pre_cache" ]; then
+                printf '%s>> Đang tải sẵn AI-Box Plus (khi còn Internet) để mở cổng WiFi 8081...%s\n' "$C_CYAN" "$C_RESET"
+                ensure_apk 0 >/dev/null 2>&1 || true
+            fi
         fi
-    fi
 
-    echo " Hướng dẫn chuẩn bị:"
-    echo "  1. Loa vừa reset sẽ phát mạng WiFi 'Phicomm_R1_xxxx'."
-    echo "  2. Trên Điện thoại / Máy tính: Vào Cài đặt WiFi -> Kết nối 'Phicomm_R1_xxxx'."
-    printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
+        echo " Hướng dẫn chuẩn bị:"
+        echo "  1. Loa vừa reset sẽ phát mạng WiFi 'Phicomm_R1_xxxx'."
+        echo "  2. Trên Điện thoại / Máy tính: Vào Cài đặt WiFi -> Kết nối 'Phicomm_R1_xxxx'."
+        printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
 
-    if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
-        read_r1_input "Nhấn Enter khi đã kết nối WiFi của loa: " "" >/dev/null || true
+        if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
+            read_r1_input "Nhấn Enter khi đã kết nối WiFi của loa: " "" >/dev/null || true
+        fi
     fi
 
     echo ""
@@ -473,7 +477,7 @@ run_wifi_config() {
         mkdir -p "/tmp/r1_cache" 2>/dev/null || true
         rm -f "$scan_file" 2>/dev/null || true
 
-        if [ "$port_8081_open" = "1" ]; then
+        if [ "$port_8081_open" = "1" ] && [ "$from_ap_install" != "1" ]; then
             printf '\n%s>> Đang quét các mạng WiFi xung quanh loa...%s\n' "$C_CYAN" "$C_RESET"
             raw_scan=""
             scan_attempt=1
@@ -587,7 +591,7 @@ END {
 
         while [ -z "$ssid" ]; do
             echo ""
-            echo "Nhập thông tin mạng WiFi nhà để loa kết nối:"
+            echo "Nhập thông tin mạng WiFi nhà để loa kết nối (2.4GHz):"
             printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
             ssid=$(read_r1_input ">> Tên WiFi nhà (SSID, phân biệt HOA/thường): " "")
             if [ -z "$ssid" ]; then
@@ -1306,29 +1310,27 @@ do_execute_install() {
         else
             printf '%s>> [CẢNH BÁO] Cổng WebUI 8081 chưa phản hồi sau 16s. Hãy chờ thêm vài giây hoặc khởi động lại loa.%s\n' "$C_YELLOW" "$C_RESET"
         fi
-        echo ""
-        printf '%s>> BƯỚC TIẾP THEO: CẤU HÌNH WIFI CHO LOA%s\n' "$C_YELLOW" "$C_RESET"
-        printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-        echo "  1. Giữ nguyên kết nối vào WiFi 'Phicomm_R1_xxxx'."
-        echo "  2. Mở trình duyệt (Safari / Chrome), truy cập:"
-        printf '%s     👉 http://192.168.43.1:8081/wifi.html%s\n' "$C_GREEN" "$C_RESET"
-        echo "  3. Chọn mạng WiFi nhà bạn, nhập mật khẩu và bấm Kết nối."
-        echo "  4. Loa sẽ tự kết nối WiFi nhà và tự động thoát AP."
-        printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-
-        # Thử mở trình duyệt nếu hệ thống có hỗ trợ GUI
-        if command -v termux-open-url >/dev/null 2>&1; then
-            termux-open-url "http://192.168.43.1:8081/wifi.html" >/dev/null 2>&1 || true
-        elif command -v xdg-open >/dev/null 2>&1; then
-            xdg-open "http://192.168.43.1:8081/wifi.html" >/dev/null 2>&1 || true
-        elif command -v open >/dev/null 2>&1; then
-            open "http://192.168.43.1:8081/wifi.html" >/dev/null 2>&1 || true
-        fi
-
         adb disconnect "$SERIAL" >/dev/null 2>&1 || true
         if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
             echo ""
-            read_r1_input "Nhấn Enter để quay lại menu chính..." "" >/dev/null || true
+            cfg_now=$(read_r1_input "Cấu hình WiFi nhà cho loa ngay bây giờ? [Y/n]: " "y")
+            case "$(printf '%s' "$cfg_now" | tr '[:upper:]' '[:lower:]')" in
+                "n"|"no")
+                    echo ""
+                    printf '%s>> CẤU HÌNH WIFI THỦ CÔNG SAU:%s\n' "$C_YELLOW" "$C_RESET"
+                    printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
+                    echo "  Cách 1 (Offline - giữ WiFi loa 'Phicomm_R1_xxxx'):"
+                    printf '%s     -> http://192.168.43.1:8081/wifi-setup.html%s\n' "$C_GREEN" "$C_RESET"
+                    echo "  Cách 2 (Sóng âm + QR - chuyển về WiFi nhà / 4G):"
+                    printf '%s     -> https://vdt34.github.io/r1/setup.html%s\n' "$C_GREEN" "$C_RESET"
+                    printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
+                    echo ""
+                    read_r1_input "Nhấn Enter để quay lại menu chính..." "" >/dev/null || true
+                    ;;
+                *)
+                    run_wifi_config 1
+                    ;;
+            esac
         fi
         return 0
     fi
@@ -1797,7 +1799,7 @@ show_menu() {
     echo "  3) Cấu hình WiFi cho loa (chế độ AP 192.168.43.1)"
     printf '%s     -> Kết nối loa vào WiFi nhà sau khi reset%s\n' "$C_GRAY" "$C_RESET"
     echo ""
-    echo "  4) Quét tìm IP & Kiểm tra Firmware loa trong mạng LAN"
+    echo "  4) Quét tìm IP, Kiểm tra Firmware & Khởi động lại loa trong LAN"
     echo "  5) Kiểm tra & Cập nhật Firmware ROM lên 3448 (Fix lỗi LED)"
     printf '%s     -> Ưu tiên file cục bộ, tự tải online nếu chưa có (LAN/AP)%s\n' "$C_GRAY" "$C_RESET"
     echo "  6) Thoát"
@@ -1852,7 +1854,35 @@ while :; do
         4)
             scan_speaker_ip
             echo ""
-            read_r1_input "   Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
+            if [ "$TOTAL_FOUND" -gt 0 ]; then
+                rb_pick=$(read_r1_input "   Chọn số thứ tự loa muốn Khởi động lại (1-$TOTAL_FOUND) hoặc nhấn Enter để quay lại menu: " "")
+                rb_pick=$(printf '%s' "$rb_pick" | tr -d ' \r\n')
+                if [ -n "$rb_pick" ]; then
+                    rb_ip=""
+                    if [ "$rb_pick" -ge 1 ] 2>/dev/null && [ "$rb_pick" -le "$TOTAL_FOUND" ] 2>/dev/null; then
+                        rb_ip=$(sed -n "${rb_pick}p" "$scan_tmp/ips.txt" 2>/dev/null | tr -d ' \r\n')
+                    elif printf '%s' "$rb_pick" | grep -Eq '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$'; then
+                        rb_ip="$rb_pick"
+                    fi
+                    if [ -n "$rb_ip" ]; then
+                        printf '%s>> Đang kết nối ADB và gửi lệnh khởi động lại loa %s...%s\n' "$C_CYAN" "$rb_ip" "$C_RESET"
+                        if ensure_adb && robust_adb_connect "$rb_ip:5555" "$rb_ip"; then
+                            adb -s "$rb_ip:5555" reboot </dev/null >/dev/null 2>&1 || true
+                            adb disconnect "$rb_ip:5555" >/dev/null 2>&1 || true
+                            printf '%s   [OK] Đã gửi lệnh khởi động lại loa %s!%s\n' "$C_GREEN" "$rb_ip" "$C_RESET"
+                        else
+                            printf '%s   [LỖI] Không kết nối được ADB tới %s:5555.%s\n' "$C_RED" "$rb_ip" "$C_RESET"
+                        fi
+                        read_r1_input "   Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
+                    else
+                        printf '%s   Lựa chọn không hợp lệ.%s\n' "$C_YELLOW" "$C_RESET"
+                        sleep 1
+                    fi
+                fi
+            else
+                read_r1_input "   Nhấn Enter để quay lại menu chính: " "" >/dev/null || true
+            fi
+            rm -rf "$scan_tmp" 2>/dev/null || true
             ;;
         5)
             run_firmware_update
