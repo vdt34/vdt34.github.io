@@ -2,55 +2,294 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Cài Wi-Fi Loa Phicomm R1 — Sóng Âm &amp; QR Wi-Fi</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eef4ff">
+<title>Cài Wi-Fi Loa Phicomm R1 — Sóng Âm &amp; QR</title>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { background: radial-gradient(circle at top, #172440, #090e1a 70%); color: #f1f5f9; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
-  .card { width: 100%; max-width: 440px; background: rgba(19,28,49,.94); border: 1px solid rgba(214,182,108,.3); border-radius: 22px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
-  .head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-  .logo { width: 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, rgba(214,182,108,.28), rgba(138,109,59,.18)); border: 1px solid rgba(214,182,108,.45); display: flex; align-items: center; justify-content: center; font-size: 22px; }
-  h1 { font-size: 18px; color: #fff; }
-  .sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
-  .qr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
-  .btn { width: 100%; padding: 12px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer; transition: .15s; }
-  .btn:disabled { opacity: .55; cursor: not-allowed; }
-  .btn-gold { background: linear-gradient(135deg, #f0d68a, #b88c38); color: #0b1120; }
-  .btn-ghost { background: rgba(255,255,255,.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,.1); font-size: 12px; padding: 10px 8px; }
-  .btn-ghost:hover { background: rgba(255,255,255,.12); }
-  label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 6px; font-weight: 600; }
-  .pwd-wrap { position: relative; }
-  input { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: #0a1020; color: #fff; font-size: 14px; outline: none; }
-  input:focus { border-color: #d6b66c; }
-  .eye { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: #94a3b8; cursor: pointer; font-size: 15px; }
-  .progress-wrap { margin-top: 12px; background: rgba(255,255,255,.08); border-radius: 99px; height: 8px; overflow: hidden; display: none; }
-  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #f0d68a, #34d399); transition: width .08s linear; }
-  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.45; display: none; }
-  .ok { display: block; background: rgba(16,185,129,.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,.35); }
-  .err { display: block; background: rgba(244,63,94,.16); color: #fda4af; border: 1px solid rgba(244,63,94,.35); }
-  .info { display: block; background: rgba(214,182,108,.12); color: #f3dc9b; border: 1px solid rgba(214,182,108,.3); }
-  .cam-box { display: none; margin-bottom: 12px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(214,182,108,.4); position: relative; background: #000; }
-  .cam-box video { width: 100%; max-height: 240px; object-fit: cover; display: block; }
-  .cam-close { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.7); color: #fff; border: 0; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
-  .tip { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); font-size: 11.5px; color: #94a3b8; line-height: 1.55; }
-  .tip b { color: #e2e8f0; }
-  a { color: #f0d68a; text-decoration: none; }
+  :root {
+    --bg-1: #eef4ff;
+    --bg-2: #f8fafc;
+    --bg-3: #ecfeff;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --input-bg: #f8fafc;
+    --primary: #2563eb;
+    --primary-2: #0ea5e9;
+    --ok-bg: #ecfdf5;
+    --ok-tx: #047857;
+    --ok-bd: #a7f3d0;
+    --err-bg: #fff1f2;
+    --err-tx: #be123c;
+    --err-bd: #fecdd3;
+    --info-bg: #eff6ff;
+    --info-tx: #1d4ed8;
+    --info-bd: #bfdbfe;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    min-height: 100dvh;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background: linear-gradient(155deg, var(--bg-1) 0%, var(--bg-2) 52%, var(--bg-3) 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(14px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom));
+  }
+  @media (max-height: 700px) {
+    body { align-items: flex-start; }
+  }
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 24px;
+    padding: 20px;
+    box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08), 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .logo {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+    border-radius: 15px;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
+  }
+  .head-text { min-width: 0; }
+  h1 {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    line-height: 1.25;
+  }
+  .sub {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .qr-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .btn {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 14px;
+    border: 0;
+    border-radius: 14px;
+    font-size: 14.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: transform .12s ease, box-shadow .15s ease, background .15s ease, opacity .15s ease;
+  }
+  .btn:active { transform: scale(0.985); }
+  .btn:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+
+  .btn-soft {
+    background: #f1f5f9;
+    color: #1e293b;
+    border: 1px solid var(--border);
+    font-size: 13px;
+    min-height: 42px;
+    padding: 9px 10px;
+  }
+  .btn-soft:hover { background: #e2e8f0; }
+
+  .btn-primary {
+    margin-top: 16px;
+    min-height: 50px;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #fff;
+    font-size: 15px;
+    box-shadow: 0 10px 24px rgba(37, 99, 235, 0.28);
+  }
+  .btn-primary:hover { box-shadow: 0 12px 28px rgba(37, 99, 235, 0.36); }
+
+  .field { margin-top: 12px; }
+  label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 6px;
+  }
+  .badge-24 {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #0369a1;
+    background: #e0f2fe;
+    padding: 2px 7px;
+    border-radius: 99px;
+  }
+  input[type="text"] {
+    width: 100%;
+    min-height: 46px;
+    padding: 11px 14px;
+    border-radius: 13px;
+    border: 1.5px solid var(--border);
+    background: var(--input-bg);
+    color: var(--text);
+    font-size: 16px; /* >= 16px prevents iOS Safari auto-zoom */
+    outline: none;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+  }
+  input[type="text"]::placeholder { color: #94a3b8; font-size: 14px; }
+  input[type="text"]:focus {
+    border-color: var(--primary);
+    background: #fff;
+    box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.12);
+  }
+
+  .cam-box {
+    display: none;
+    margin-bottom: 12px;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 2px solid var(--primary);
+    position: relative;
+    background: #0f172a;
+  }
+  .cam-box video { width: 100%; max-height: 220px; object-fit: cover; display: block; }
+  .cam-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(15, 23, 42, 0.78);
+    color: #fff;
+    border: 0;
+    border-radius: 10px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .progress-wrap {
+    margin-top: 12px;
+    background: #e2e8f0;
+    border-radius: 99px;
+    height: 8px;
+    overflow: hidden;
+    display: none;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--primary), #10b981);
+    transition: width .08s linear;
+  }
+
+  .msg {
+    margin-top: 12px;
+    padding: 11px 13px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    font-weight: 500;
+    display: none;
+  }
+  .ok { display: block; background: var(--ok-bg); color: var(--ok-tx); border: 1px solid var(--ok-bd); }
+  .err { display: block; background: var(--err-bg); color: var(--err-tx); border: 1px solid var(--err-bd); }
+  .info { display: block; background: var(--info-bg); color: var(--info-tx); border: 1px solid var(--info-bd); }
+
+  .steps {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .step {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    font-size: 12.5px;
+    color: #475569;
+    line-height: 1.45;
+  }
+  .num {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    border-radius: 99px;
+    background: #eff6ff;
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+  .step b { color: var(--text); }
+  .fallback {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .fallback a { color: var(--primary); font-weight: 700; text-decoration: none; }
 </style>
 </head>
 <body>
 <div class="card">
   <div class="head">
-    <div class="logo">🔊</div>
-    <div>
+    <div class="logo" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+        <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+        <line x1="12" y1="20" x2="12.01" y2="20"/>
+      </svg>
+    </div>
+    <div class="head-text">
       <h1>Cài Wi-Fi Loa Phicomm R1</h1>
-      <div class="sub">Quét mã QR Wi-Fi &amp; phát sóng âm kết nối trong 3 giây</div>
+      <div class="sub">Quét QR Wi-Fi &amp; phát sóng âm kết nối nhanh</div>
     </div>
   </div>
 
   <div class="qr-row">
-    <button type="button" class="btn btn-ghost" onclick="startQrCamera()">📷 Quét QR Wi-Fi</button>
-    <button type="button" class="btn btn-ghost" onclick="document.getElementById('qrFile').click()">🖼️ Chọn ảnh QR</button>
+    <button type="button" class="btn btn-soft" onclick="startQrCamera()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+      Quét QR Wi-Fi
+    </button>
+    <button type="button" class="btn btn-soft" onclick="document.getElementById('qrFile').click()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+      Chọn ảnh QR
+    </button>
     <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="decodeQrImage(this)">
   </div>
 
@@ -59,36 +298,45 @@
     <button type="button" class="cam-close" onclick="stopQrCamera()">Đóng</button>
   </div>
 
-  <label for="ssid">Tên Wi-Fi (băng tần 2.4 GHz)</label>
-  <input id="ssid" type="text" placeholder="Ví dụ: NhaCuaToi_2.4G">
-
-  <label for="pass">Mật khẩu Wi-Fi</label>
-  <div class="pwd-wrap">
-    <input id="pass" type="password" placeholder="Nhập mật khẩu Wi-Fi">
-    <button type="button" class="eye" onclick="togglePass()">👁️</button>
+  <div class="field">
+    <label for="ssid">
+      <span>Tên Wi-Fi</span>
+      <span class="badge-24">Băng tần 2.4 GHz</span>
+    </label>
+    <input id="ssid" type="text" placeholder="Ví dụ: NhaCuaToi_2.4G" autocomplete="off" autocapitalize="off" spellcheck="false">
   </div>
 
-  <button type="button" id="btnSend" class="btn btn-gold" style="margin-top:16px;" onclick="sendAcousticWifi()">
-    📡 Phát sóng âm cài Wi-Fi cho loa
+  <div class="field">
+    <label for="pass">
+      <span>Mật khẩu Wi-Fi</span>
+      <span style="font-size:11px;font-weight:500;color:#94a3b8;">Hiển thị rõ ký tự</span>
+    </label>
+    <input id="pass" type="text" placeholder="Nhập mật khẩu (để trống nếu Wi-Fi mở)" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>
+
+  <button type="button" id="btnSend" class="btn btn-primary" onclick="sendAcousticWifi()">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+    Phát sóng âm cài Wi-Fi cho loa
   </button>
 
   <div id="progWrap" class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
   <div id="statusMsg" class="msg"></div>
 
-  <div class="tip">
-    <b>Cách dùng nhanh (iPhone, Android &amp; Laptop):</b><br>
-    1. Bấm giữ nút trên đỉnh loa <b>6 giây</b> để vào chế độ cài Wi-Fi (hoặc loa chưa có mạng).<br>
-    2. Quét mã QR Wi-Fi (hoặc nhập tay), đặt điện thoại cách loa <b>20–50 cm</b>, mở âm lượng ~70%.<br>
-    3. Bấm <b>Phát sóng âm</b> → loa kêu tiếng <i>Tèn ten tén</i> và tự đọc địa chỉ IP mới.<br><br>
-    <b>Dự phòng (AP Mode không cần mạng):</b> Nối vào Wi-Fi phát từ loa rồi mở <a href="http://192.168.43.1:8081">http://192.168.43.1:8081</a>.
+  <div class="steps">
+    <div class="step"><span class="num">1</span><span>Giữ nút trên đỉnh loa <b>6 giây</b> để vào chế độ cài Wi-Fi (hoặc khi loa chưa có mạng).</span></div>
+    <div class="step"><span class="num">2</span><span>Đặt điện thoại cách loa <b>20–50 cm</b>, mở âm lượng ~70%.</span></div>
+    <div class="step"><span class="num">3</span><span>Bấm <b>Phát sóng âm</b> → loa kêu <i>Tèn ten tén</i> và tự đọc địa chỉ IP mới.</span></div>
+  </div>
+
+  <div class="fallback">
+    <b>Dự phòng (AP Mode):</b> Nối vào Wi-Fi phát từ loa rồi mở <a href="http://192.168.43.1:8081">192.168.43.1:8081</a>
   </div>
 </div>
 
 <canvas id="qrCanvas" style="display:none"></canvas>
 <script>
-const SAMPLE_RATE = 48000;
-const SLOT_SEC = 0.040;      // 40ms per 4-bit nibble (matches 640 samples @ 16kHz)
-const PREAMBLE_SEC = 0.160;  // 160ms per preamble tone
+const SLOT_SEC = 0.040;
+const PREAMBLE_SEC = 0.160;
 const FREQ_P1 = 1600;
 const FREQ_P2 = 2000;
 const DATA_BASE_HZ = 2100;
@@ -101,11 +349,6 @@ function setMsg(text, cls) {
   const el = document.getElementById('statusMsg');
   el.className = 'msg ' + cls;
   el.textContent = text;
-}
-
-function togglePass() {
-  const p = document.getElementById('pass');
-  p.type = p.type === 'password' ? 'text' : 'password';
 }
 
 function parseWifiQr(raw) {
@@ -298,7 +541,7 @@ async function sendAcousticWifi() {
     clearInterval(progTimer);
     bar.style.width = '100%';
     btn.disabled = false;
-    setMsg('Đã phát xong! Nếu loa kêu tiếng "ting" và đọc thông báo là thành công. Nếu chưa, hãy đưa sát loa hơn rồi bấm phát lại.', 'ok');
+    setMsg('Đã phát xong! Nếu loa kêu "Tèn ten tén" và đọc IP là thành công. Nếu chưa, đưa sát loa hơn rồi bấm phát lại.', 'ok');
     ctx.close().catch(() => {});
   };
   src.start();
