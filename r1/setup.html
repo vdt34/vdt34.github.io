@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Cài Wi-Fi Loa Phicomm R1 — Sóng Âm &amp; QR Wi-Fi</title>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: radial-gradient(circle at top, #172440, #090e1a 70%); color: #f1f5f9; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .card { width: 100%; max-width: 440px; background: rgba(19,28,49,.94); border: 1px solid rgba(214,182,108,.3); border-radius: 22px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+  .head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .logo { width: 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, rgba(214,182,108,.28), rgba(138,109,59,.18)); border: 1px solid rgba(214,182,108,.45); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  h1 { font-size: 18px; color: #fff; }
+  .sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+  .qr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .btn { width: 100%; padding: 12px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 700; cursor: pointer; transition: .15s; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-gold { background: linear-gradient(135deg, #f0d68a, #b88c38); color: #0b1120; }
+  .btn-ghost { background: rgba(255,255,255,.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,.1); font-size: 12px; padding: 10px 8px; }
+  .btn-ghost:hover { background: rgba(255,255,255,.12); }
+  label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 6px; font-weight: 600; }
+  .pwd-wrap { position: relative; }
+  input { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: #0a1020; color: #fff; font-size: 14px; outline: none; }
+  input:focus { border-color: #d6b66c; }
+  .eye { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: 0; color: #94a3b8; cursor: pointer; font-size: 15px; }
+  .progress-wrap { margin-top: 12px; background: rgba(255,255,255,.08); border-radius: 99px; height: 8px; overflow: hidden; display: none; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #f0d68a, #34d399); transition: width .08s linear; }
+  .msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.45; display: none; }
+  .ok { display: block; background: rgba(16,185,129,.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,.35); }
+  .err { display: block; background: rgba(244,63,94,.16); color: #fda4af; border: 1px solid rgba(244,63,94,.35); }
+  .info { display: block; background: rgba(214,182,108,.12); color: #f3dc9b; border: 1px solid rgba(214,182,108,.3); }
+  .cam-box { display: none; margin-bottom: 12px; border-radius: 14px; overflow: hidden; border: 1px solid rgba(214,182,108,.4); position: relative; background: #000; }
+  .cam-box video { width: 100%; max-height: 240px; object-fit: cover; display: block; }
+  .cam-close { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.7); color: #fff; border: 0; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  .tip { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.08); font-size: 11.5px; color: #94a3b8; line-height: 1.55; }
+  .tip b { color: #e2e8f0; }
+  a { color: #f0d68a; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="head">
+    <div class="logo">🔊</div>
+    <div>
+      <h1>Cài Wi-Fi Loa Phicomm R1</h1>
+      <div class="sub">Quét mã QR Wi-Fi &amp; phát sóng âm kết nối trong 3 giây</div>
+    </div>
+  </div>
+
+  <div class="qr-row">
+    <button type="button" class="btn btn-ghost" onclick="startQrCamera()">📷 Quét QR Wi-Fi</button>
+    <button type="button" class="btn btn-ghost" onclick="document.getElementById('qrFile').click()">🖼️ Chọn ảnh QR</button>
+    <input type="file" id="qrFile" accept="image/*" style="display:none" onchange="decodeQrImage(this)">
+  </div>
+
+  <div id="camBox" class="cam-box">
+    <video id="camVideo" playsinline muted></video>
+    <button type="button" class="cam-close" onclick="stopQrCamera()">Đóng</button>
+  </div>
+
+  <label for="ssid">Tên Wi-Fi (băng tần 2.4 GHz)</label>
+  <input id="ssid" type="text" placeholder="Ví dụ: NhaCuaToi_2.4G">
+
+  <label for="pass">Mật khẩu Wi-Fi</label>
+  <div class="pwd-wrap">
+    <input id="pass" type="password" placeholder="Nhập mật khẩu Wi-Fi">
+    <button type="button" class="eye" onclick="togglePass()">👁️</button>
+  </div>
+
+  <button type="button" id="btnSend" class="btn btn-gold" style="margin-top:16px;" onclick="sendAcousticWifi()">
+    📡 Phát sóng âm cài Wi-Fi cho loa
+  </button>
+
+  <div id="progWrap" class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
+  <div id="statusMsg" class="msg"></div>
+
+  <div class="tip">
+    <b>Cách dùng nhanh (iPhone, Android &amp; Laptop):</b><br>
+    1. Bấm giữ nút trên đỉnh loa <b>6 giây</b> để vào chế độ cài Wi-Fi (hoặc loa chưa có mạng).<br>
+    2. Quét mã QR Wi-Fi (hoặc nhập tay), đặt điện thoại cách loa <b>20–50 cm</b>, mở âm lượng ~70%.<br>
+    3. Bấm <b>Phát sóng âm</b> → loa kêu tiếng <i>ting</i> và tự đọc địa chỉ IP mới.<br><br>
+    <b>Dự phòng (AP Mode không cần mạng):</b> Nối vào Wi-Fi phát từ loa rồi mở <a href="http://192.168.43.1:8081">http://192.168.43.1:8081</a>.
+  </div>
+</div>
+
+<canvas id="qrCanvas" style="display:none"></canvas>
+<script>
+const SAMPLE_RATE = 48000;
+const SLOT_SEC = 0.040;      // 40ms per 4-bit nibble (matches 640 samples @ 16kHz)
+const PREAMBLE_SEC = 0.160;  // 160ms per preamble tone
+const FREQ_P1 = 1600;
+const FREQ_P2 = 2000;
+const DATA_BASE_HZ = 2100;
+const DATA_STEP_HZ = 100;
+
+let camStream = null;
+let camTimer = null;
+
+function setMsg(text, cls) {
+  const el = document.getElementById('statusMsg');
+  el.className = 'msg ' + cls;
+  el.textContent = text;
+}
+
+function togglePass() {
+  const p = document.getElementById('pass');
+  p.type = p.type === 'password' ? 'text' : 'password';
+}
+
+function parseWifiQr(raw) {
+  if (!raw || !raw.toUpperCase().startsWith('WIFI:')) return null;
+  const body = raw.substring(5);
+  const unesc = s => s.replace(/\\([\\;,":])/g, '$1');
+  const getField = key => {
+    const re = new RegExp('(?:^|;)' + key + ':((?:\\\\.|[^;])*)');
+    const m = body.match(re);
+    return m ? unesc(m[1]) : '';
+  };
+  const ssid = getField('S');
+  const pass = getField('P');
+  return ssid ? { ssid, pass } : null;
+}
+
+function applyQrResult(raw) {
+  const parsed = parseWifiQr(raw);
+  if (!parsed) {
+    setMsg('Mã QR không phải định dạng Wi-Fi (WIFI:T:...;S:...;P:...;;).', 'err');
+    return false;
+  }
+  document.getElementById('ssid').value = parsed.ssid;
+  document.getElementById('pass').value = parsed.pass;
+  setMsg('Đã đọc thành công QR Wi-Fi "' + parsed.ssid + '"! Hãy bấm Phát sóng âm.', 'ok');
+  return true;
+}
+
+async function startQrCamera() {
+  stopQrCamera();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setMsg('Trình duyệt không hỗ trợ Camera trực tiếp. Hãy dùng nút "Chọn ảnh QR".', 'err');
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const video = document.getElementById('camVideo');
+    video.srcObject = camStream;
+    await video.play();
+    document.getElementById('camBox').style.display = 'block';
+    setMsg('Đưa Camera hướng vào mã QR Wi-Fi...', 'info');
+    const detector = ('BarcodeDetector' in window) ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+    const canvas = document.getElementById('qrCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    camTimer = setInterval(async () => {
+      if (video.readyState < 2) return;
+      try {
+        if (detector) {
+          const codes = await detector.detect(video);
+          if (codes && codes.length && applyQrResult(codes[0].rawValue)) {
+            stopQrCamera();
+            return;
+          }
+        }
+        if (window.jsQR) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          ctx.drawImage(video, 0, 0);
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = window.jsQR(img.data, img.width, img.height);
+          if (code && code.data && applyQrResult(code.data)) {
+            stopQrCamera();
+          }
+        }
+      } catch (e) {}
+    }, 250);
+  } catch (e) {
+    setMsg('Không mở được Camera (' + e.message + '). Hãy thử nút "Chọn ảnh QR".', 'err');
+  }
+}
+
+function stopQrCamera() {
+  if (camTimer) { clearInterval(camTimer); camTimer = null; }
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  document.getElementById('camBox').style.display = 'none';
+}
+
+function decodeQrImage(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = async () => {
+    const canvas = document.getElementById('qrCanvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.drawImage(img, 0, 0);
+    let raw = null;
+    if ('BarcodeDetector' in window) {
+      try {
+        const codes = await new BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
+        if (codes && codes.length) raw = codes[0].rawValue;
+      } catch (e) {}
+    }
+    if (!raw && window.jsQR) {
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = window.jsQR(data.data, data.width, data.height);
+      if (code && code.data) raw = code.data;
+    }
+    if (raw) applyQrResult(raw);
+    else setMsg('Không tìm thấy mã QR Wi-Fi hợp lệ trong ảnh này.', 'err');
+    input.value = '';
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+function crc16Ccitt(bytes) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= (bytes[i] & 0xFF) << 8;
+    for (let b = 0; b < 8; b++) {
+      crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+    }
+  }
+  return crc & 0xFFFF;
+}
+
+function buildFrameBytes(ssid, pass) {
+  const payload = new TextEncoder().encode(ssid + '\n' + pass);
+  const hdrAndPayload = new Uint8Array(4 + payload.length);
+  hdrAndPayload[0] = 0xA5;
+  hdrAndPayload[1] = 0x5A;
+  hdrAndPayload[2] = (payload.length >> 8) & 0xFF;
+  hdrAndPayload[3] = payload.length & 0xFF;
+  hdrAndPayload.set(payload, 4);
+  const crc = crc16Ccitt(hdrAndPayload);
+  const full = new Uint8Array(hdrAndPayload.length + 2);
+  full.set(hdrAndPayload, 0);
+  full[hdrAndPayload.length] = (crc >> 8) & 0xFF;
+  full[hdrAndPayload.length + 1] = crc & 0xFF;
+  return full;
+}
+
+function appendTone(buf, offset, durSec, freqHz, sr) {
+  const count = Math.round(durSec * sr);
+  const ramp = Math.round(0.004 * sr);
+  for (let i = 0; i < count; i++) {
+    let env = 1.0;
+    if (i < ramp) env = i / ramp;
+    else if (i > count - ramp) env = (count - i) / ramp;
+    buf[offset + i] = Math.sin(2 * Math.PI * freqHz * i / sr) * 0.65 * env;
+  }
+  return offset + count;
+}
+
+async function sendAcousticWifi() {
+  const ssid = document.getElementById('ssid').value.trim();
+  const pass = document.getElementById('pass').value;
+  if (!ssid) { setMsg('Vui lòng nhập hoặc quét mã QR Wi-Fi trước.', 'err'); return; }
+
+  const frame = buildFrameBytes(ssid, pass);
+  const totalSec = PREAMBLE_SEC * 3 + frame.length * 2 * SLOT_SEC + 0.1;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx();
+  const sr = ctx.sampleRate;
+  const audioBuf = ctx.createBuffer(1, Math.ceil(totalSec * sr), sr);
+  const data = audioBuf.getChannelData(0);
+
+  let pos = 0;
+  pos = appendTone(data, pos, PREAMBLE_SEC, FREQ_P1, sr);
+  pos = appendTone(data, pos, PREAMBLE_SEC, FREQ_P2, sr);
+  pos = appendTone(data, pos, PREAMBLE_SEC, FREQ_P1, sr);
+  for (let i = 0; i < frame.length; i++) {
+    const hi = (frame[i] >> 4) & 0xF;
+    const lo = frame[i] & 0xF;
+    pos = appendTone(data, pos, SLOT_SEC, DATA_BASE_HZ + hi * DATA_STEP_HZ, sr);
+    pos = appendTone(data, pos, SLOT_SEC, DATA_BASE_HZ + lo * DATA_STEP_HZ, sr);
+  }
+
+  const btn = document.getElementById('btnSend');
+  const wrap = document.getElementById('progWrap');
+  const bar = document.getElementById('progBar');
+  btn.disabled = true;
+  wrap.style.display = 'block';
+  bar.style.width = '0%';
+  setMsg('Đang phát sóng âm (' + totalSec.toFixed(1) + 's)... Hãy đặt gần loa Phicomm R1!', 'info');
+
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(ctx.destination);
+  const startTime = performance.now();
+  const totalMs = totalSec * 1000;
+  const progTimer = setInterval(() => {
+    const pct = Math.min(100, ((performance.now() - startTime) / totalMs) * 100);
+    bar.style.width = pct.toFixed(1) + '%';
+  }, 60);
+
+  src.onended = () => {
+    clearInterval(progTimer);
+    bar.style.width = '100%';
+    btn.disabled = false;
+    setMsg('Đã phát xong! Nếu loa kêu tiếng "ting" và đọc thông báo là thành công. Nếu chưa, hãy đưa sát loa hơn rồi bấm phát lại.', 'ok');
+    ctx.close().catch(() => {});
+  };
+  src.start();
+}
+</script>
+</body>
+</html>

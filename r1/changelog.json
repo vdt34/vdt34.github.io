@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.1.38",
+    "date": "2026-12-14",
+    "changes": [
+      "Hỗ trợ cài đặt Wi-Fi bằng sóng âm (FSK + QR Wi-Fi tại vdt34.github.io/r1/setup.html) cho iPhone, Android và Laptop.",
+      "Tối ưu trang cấu hình Wi-Fi AP Mode siêu gọn (tự chuyển thẳng không cần đăng nhập khi nối 192.168.43.1:8081)."
+    ]
+  },
+  {
     "version": "1.1.37",
     "date": "2026-12-14",
     "changes": [
