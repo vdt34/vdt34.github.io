@@ -13,7 +13,11 @@ RUN_SCAN_CLI=""
 RUN_AIONLY_CLI=""
 RUN_CLEAN_CLI=""
 
-SCRIPT_DIR=$(cd "$(dirname -- "$0")" 2>/dev/null && pwd)
+if [ -n "${R1_BAT_DIR:-}" ] && [ -d "$R1_BAT_DIR" ]; then
+    SCRIPT_DIR=$(cd "$R1_BAT_DIR" 2>/dev/null && pwd)
+else
+    SCRIPT_DIR=$(cd "$(dirname -- "$0")" 2>/dev/null && pwd)
+fi
 [ -z "$SCRIPT_DIR" ] && SCRIPT_DIR="."
 CACHE_DIR="/tmp/r1_cache"
 BASE_URL="${NABU_R1_BASE:-https://vdt34.github.io/r1}"
@@ -210,8 +214,36 @@ setup_tools() {
         fi
     fi
 
+    # Bổ sung các đường dẫn ADB phổ biến trên macOS
+    for d in "/opt/homebrew/bin" "/usr/local/bin" "$HOME/Library/Android/sdk/platform-tools" "$CACHE_DIR/platform-tools"; do
+        if [ -x "$d/adb" ]; then
+            case ":$PATH:" in
+                *":$d:"*) ;;
+                *) PATH="$d:$PATH"; export PATH ;;
+            esac
+        fi
+    done
+
     if ! command -v adb >/dev/null 2>&1 || ! command -v nc >/dev/null 2>&1; then
-        if command -v apk >/dev/null 2>&1; then
+        if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+            if ! command -v adb >/dev/null 2>&1; then
+                printf '%s>> [macOS] Đang tự động tải Android Platform-Tools (ADB) từ Google...%s\n' "$C_YELLOW" "$C_RESET"
+                mac_sdk="$HOME/Library/Android/sdk"
+                mkdir -p "$mac_sdk" 2>/dev/null || mac_sdk="$CACHE_DIR"
+                mac_zip="$CACHE_DIR/platform-tools-darwin.zip"
+                if curl -fsSL --connect-timeout 20 --max-time 90 "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip" -o "$mac_zip" 2>/dev/null; then
+                    unzip -oq "$mac_zip" -d "$mac_sdk" 2>/dev/null || true
+                    rm -f "$mac_zip" 2>/dev/null || true
+                    if [ -x "$mac_sdk/platform-tools/adb" ]; then
+                        xattr -dr com.apple.quarantine "$mac_sdk/platform-tools" 2>/dev/null || true
+                        chmod +x "$mac_sdk/platform-tools/adb" 2>/dev/null || true
+                        PATH="$mac_sdk/platform-tools:$PATH"
+                        export PATH
+                        printf '%s>> [OK] Đã cài đặt ADB vào %s/platform-tools%s\n' "$C_GREEN" "$mac_sdk" "$C_RESET"
+                    fi
+                fi
+            fi
+        elif command -v apk >/dev/null 2>&1; then
             if [ -f /etc/apk/repositories ]; then
                 sed -i 's/^#\(.*\/community\)/\1/' /etc/apk/repositories 2>/dev/null || true
             fi
@@ -818,6 +850,7 @@ get_local_ai_apk() {
 
 ensure_apk() {
     force_fresh="$1"
+    prefer_local="${2:-1}"
     target_apk_name="ai-box-plus-app.apk"
     cache_file="$CACHE_DIR/$target_apk_name"
 
@@ -827,24 +860,26 @@ ensure_apk() {
     fi
     mkdir -p "$CACHE_DIR" 2>/dev/null || true
 
-    # 1. Kiểm tra file đã tải trong CACHE (chỉ dùng khi KHÔNG force_fresh, ví dụ bước 2 AP Mode)
-    if [ "$force_fresh" != "1" ] && [ -f "$cache_file" ] && [ "$(wc -c < "$cache_file" 2>/dev/null || echo 0)" -ge 1000000 ]; then
-        apk_bytes=$(wc -c < "$cache_file" 2>/dev/null | tr -d ' ')
-        apk_mb=$((apk_bytes / 1048576))
-        printf '%s>> [CACHE] Đã có sẵn file APK đã tải: %s (~%s MB).%s\n' "$C_GREEN" "$target_apk_name" "$apk_mb" "$C_RESET"
-        return 0
-    fi
-
-    # 2. Tìm file local trước (chỉ khi không force_fresh)
-    if [ "$force_fresh" != "1" ]; then
+    # 1. Ưu tiên tìm file APK cục bộ cạnh file .sh / .command trước (giống install.ps1)
+    if [ "$prefer_local" = "1" ]; then
         local_ai=$(get_local_ai_apk)
         if [ -n "$local_ai" ] && [ -f "$local_ai" ]; then
-            printf '%s>> [LOCAL] Đã tìm thấy file APK cục bộ: %s%s\n' "$C_GREEN" "$(basename "$local_ai")" "$C_RESET"
+            apk_bytes=$(wc -c < "$local_ai" 2>/dev/null | tr -d ' ')
+            apk_mb=$((apk_bytes / 1048576))
+            printf '%s>> [LOCAL] Đã chọn file APK cục bộ mới nhất: %s (~%s MB)%s\n' "$C_GREEN" "$(basename "$local_ai")" "$apk_mb" "$C_RESET"
             if [ "$local_ai" != "$cache_file" ]; then
                 cp -f "$local_ai" "$cache_file"
             fi
             return 0
         fi
+    fi
+
+    # 2. Kiểm tra file đã tải trong CACHE (chỉ dùng khi KHÔNG force_fresh, ví dụ bước 2 AP Mode)
+    if [ "$force_fresh" != "1" ] && [ -f "$cache_file" ] && [ "$(wc -c < "$cache_file" 2>/dev/null || echo 0)" -ge 1000000 ]; then
+        apk_bytes=$(wc -c < "$cache_file" 2>/dev/null | tr -d ' ')
+        apk_mb=$((apk_bytes / 1048576))
+        printf '%s>> [CACHE] Đã có sẵn file APK đã tải: %s (~%s MB).%s\n' "$C_GREEN" "$target_apk_name" "$apk_mb" "$C_RESET"
+        return 0
     fi
 
     # 3. Tải bản mới nhất từ máy chủ (có timestamp chống cache)

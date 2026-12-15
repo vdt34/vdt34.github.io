@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.1.41",
+    "date": "2026-12-15",
+    "changes": [
+      "Bổ sung giải mã nhạc YouTube 4 tầng (cấu hình từ xa yt_resolvers.json, tự tìm Invidious/Piped, NewPipe Extractor và tự fallback sang Zing MP3) kèm vá lỗi VerifyError.",
+      "Vá lỗi chữ ký JNI của TensorFlow Lite (R1NeuralVad) giúp lọc nhiễu GTCRN + Soft Noise Gate khởi động ổn định trên mọi loa Android 5.1.1.",
+      "Thêm đổi tên loa AirPlay/DLNA, sửa mở đài Tiếng nói Việt Nam (VOV), gom gọn mục Tên loa & Bộ đàm LAN trên WebUI và bổ sung bộ cài macOS (.command)."
+    ]
+  },
+  {
     "version": "1.1.40",
     "date": "2026-12-15",
     "changes": [
