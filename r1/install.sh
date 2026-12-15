@@ -363,6 +363,28 @@ send_wifi_config() {
     return 0
 }
 
+safe_adb_reboot() {
+    rb_ser="$1"
+    [ -z "$rb_ser" ] && return 0
+    [ "$R1_DRYRUN" = "1" ] && return 0
+    ( adb -s "$rb_ser" reboot </dev/null >/dev/null 2>&1 ) &
+    rb_pid=$!
+    rb_w=0
+    while [ "$rb_w" -lt 3 ]; do
+        kill -0 "$rb_pid" 2>/dev/null || break
+        sleep 1
+        rb_w=$((rb_w + 1))
+    done
+    kill -9 "$rb_pid" 2>/dev/null || true
+    wait "$rb_pid" 2>/dev/null || true
+    ( adb disconnect "$rb_ser" </dev/null >/dev/null 2>&1 ) &
+    dc_pid=$!
+    sleep 1
+    kill -9 "$dc_pid" 2>/dev/null || true
+    wait "$dc_pid" 2>/dev/null || true
+    return 0
+}
+
 run_wifi_config() {
     from_ap_install="${1:-0}"
     echo ""
@@ -371,18 +393,8 @@ run_wifi_config() {
     printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
 
     if [ "$from_ap_install" != "1" ]; then
-        # Nếu chưa có file APK cục bộ/cache thì tải sẵn lúc máy/điện thoại còn Internet
-        if [ "$R1_DRYRUN" != "1" ]; then
-            pre_local=$(get_local_ai_apk 2>/dev/null || true)
-            pre_cache="$CACHE_DIR/ai-box-plus-app.apk"
-            if [ -z "$pre_local" ] && [ ! -s "$pre_cache" ]; then
-                printf '%s>> Đang tải sẵn AI-Box Plus (khi còn Internet) để mở cổng WiFi 8081...%s\n' "$C_CYAN" "$C_RESET"
-                ensure_apk 0 >/dev/null 2>&1 || true
-            fi
-        fi
-
         echo " Hướng dẫn chuẩn bị:"
-        echo "  1. Loa vừa reset sẽ phát mạng WiFi 'Phicomm_R1_xxxx'."
+        echo "  1. Loa vừa reset (hoặc giữ nút đỉnh 5-6s) sẽ phát mạng WiFi 'Phicomm_R1_xxxx'."
         echo "  2. Trên Điện thoại / Máy tính: Vào Cài đặt WiFi -> Kết nối 'Phicomm_R1_xxxx'."
         printf '%s=============================================%s\n' "$C_CYAN" "$C_RESET"
 
@@ -404,64 +416,15 @@ run_wifi_config() {
 
     if [ "$port_8081_open" = "1" ]; then
         printf '%s   [OK] Đã kết nối API loa qua cổng 8081 (AIBoxPlus).%s\n' "$C_GREEN" "$C_RESET"
+    elif [ "$port_8089_open" = "1" ]; then
+        printf '%s   [OK] Đã kết nối API cấu hình WiFi gốc của loa (cổng 8989/8089).%s\n' "$C_GREEN" "$C_RESET"
     else
         if [ "$R1_DRYRUN" != "1" ]; then
-            printf '%s   [LƯU Ý] Loa chưa mở cổng cấu hình WiFi 8081 (chưa cài AI-Box Plus hoặc app chưa chạy).%s\n' "$C_YELLOW" "$C_RESET"
-            boot_ans="y"
-            [ "$ASSUME_YES" != "1" ] && boot_ans=$(read_r1_input "   Tự động cài nhanh AI-Box Plus qua ADB (192.168.43.1) để mở cổng 8081 ngay? [Y/n]: " "y")
-            case "$(printf '%s' "$boot_ans" | tr '[:upper:]' '[:lower:]')" in
-                "n"|"no") ;;
-                *)
-                    if ensure_adb; then
-                        ap_serial="192.168.43.1:5555"
-                        if robust_adb_connect "$ap_serial" "192.168.43.1"; then
-                            apk_src=""
-                            local_ai_cand=$(get_local_ai_apk 2>/dev/null || true)
-                            if [ -n "$local_ai_cand" ] && [ -s "$local_ai_cand" ]; then
-                                apk_src="$local_ai_cand"
-                            elif [ -s "$CACHE_DIR/ai-box-plus-app.apk" ]; then
-                                apk_src="$CACHE_DIR/ai-box-plus-app.apk"
-                            fi
-                            if [ -n "$apk_src" ] && [ -s "$apk_src" ]; then
-                                printf '%s>> Đang cài nhanh AI-Box Plus từ %s...%s\n' "$C_CYAN" "$(basename "$apk_src")" "$C_RESET"
-                                adb -s "$ap_serial" shell "settings put secure install_non_market_apps 1 2>/dev/null" </dev/null >/dev/null 2>&1 || true
-                                if adb -s "$ap_serial" push "$apk_src" "/data/local/tmp/ai-box-plus-app.apk" </dev/null >/dev/null 2>&1; then
-                                    SERIAL="$ap_serial"
-                                    if invoke_adb_install_step 1 -s "$ap_serial" shell /system/bin/pm install -r /data/local/tmp/ai-box-plus-app.apk; then
-                                        adb -s "$ap_serial" shell "rm -f /data/local/tmp/ai-box-plus-app.apk 2>/dev/null" </dev/null >/dev/null 2>&1 || true
-                                        st_now=$(adb -s "$ap_serial" get-state 2>/dev/null | tr -d ' \r\n')
-                                        [ "$st_now" != "device" ] && robust_adb_connect "$ap_serial" "192.168.43.1" >/dev/null 2>&1 || true
-                                        adb -s "$ap_serial" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 </dev/null >/dev/null 2>&1 || true
-                                        adb -s "$ap_serial" shell am start -n info.dourok.voicebot/info.dourok.voicebot.java.activities.MainActivity </dev/null >/dev/null 2>&1 || true
-                                        printf '%s>> Đang chờ cổng cấu hình WiFi 8081 khởi động...%s\n' "$C_CYAN" "$C_RESET"
-                                        w_ap=1
-                                        while [ "$w_ap" -le 8 ]; do
-                                            sleep 2
-                                            if test_r1_tcp_port "192.168.43.1" 8081 1; then
-                                                port_8081_open=1
-                                                printf '%s   [OK] Cổng 8081 (AI-Box Plus) đã sẵn sàng!%s\n' "$C_GREEN" "$C_RESET"
-                                                break
-                                            fi
-                                            adb -s "$ap_serial" shell monkey -p info.dourok.voicebot -c android.intent.category.LAUNCHER 1 </dev/null >/dev/null 2>&1 || true
-                                            w_ap=$((w_ap + 1))
-                                        done
-                                    fi
-                                fi
-                            else
-                                printf '%s   [LỖI] Không thấy file APK cục bộ/cache. Hãy chạy lại lúc có mạng trước để tải sẵn APK.%s\n' "$C_RED" "$C_RESET"
-                            fi
-                            adb disconnect "$ap_serial" >/dev/null 2>&1 || true
-                        else
-                            printf '%s   [LỖI] Không kết nối được ADB tới 192.168.43.1:5555.%s\n' "$C_RED" "$C_RESET"
-                        fi
-                    fi
-                    ;;
-            esac
-            if [ "$port_8081_open" != "1" ] && [ "$port_8089_open" != "1" ] && [ "$ASSUME_YES" != "1" ]; then
-                cont=$(read_r1_input "   Vẫn tiếp tục gửi cấu hình WiFi? [y/N]: " "n")
+            printf '%s   [CẢNH BÁO] Chưa thấy cổng cấu hình WiFi 8081/8989 phản hồi trên 192.168.43.1.%s\n' "$C_YELLOW" "$C_RESET"
+            if [ "$ASSUME_YES" != "1" ]; then
+                cont=$(read_r1_input "   Vẫn tiếp tục nhập & gửi cấu hình WiFi? [Y/n]: " "y")
                 case "$(printf '%s' "$cont" | tr '[:upper:]' '[:lower:]')" in
-                    "y"|"yes") ;;
-                    *) return 1 ;;
+                    "n"|"no") return 1 ;;
                 esac
             fi
         fi
@@ -475,123 +438,7 @@ run_wifi_config() {
         ssid="MyWiFi"
         pass="12345678"
     else
-        scanned_count=0
-        scan_file="/tmp/r1_cache/scanned_wifi.txt"
-        mkdir -p "/tmp/r1_cache" 2>/dev/null || true
-        rm -f "$scan_file" 2>/dev/null || true
-
-        if [ "$port_8081_open" = "1" ] && [ "$from_ap_install" != "1" ]; then
-            printf '\n%s>> Đang quét các mạng WiFi xung quanh loa...%s\n' "$C_CYAN" "$C_RESET"
-            raw_scan=""
-            scan_attempt=1
-            while [ "$scan_attempt" -le 3 ]; do
-                if command -v curl >/dev/null 2>&1; then
-                    raw_scan=$(curl -s -m 4 "http://192.168.43.1:8081/api/getwifilist" 2>/dev/null || true)
-                elif command -v wget >/dev/null 2>&1; then
-                    raw_scan=$(wget -q -O- --timeout=4 "http://192.168.43.1:8081/api/getwifilist" 2>/dev/null || true)
-                fi
-                # Nếu đã có dữ liệu mạng (chứa "ssid":)
-                case "$raw_scan" in
-                    *'"ssid":'*) break ;;
-                esac
-                sleep 1
-                scan_attempt=$((scan_attempt + 1))
-            done
-
-            if [ -n "$raw_scan" ]; then
-                py_cmd=$(find_python)
-                if [ -n "$py_cmd" ]; then
-                    "$py_cmd" -c '
-import sys, json
-try:
-    data = json.loads(sys.argv[1])
-    nets = data.get("networks", [])
-    seen = set()
-    uniq = []
-    for n in nets:
-        s = (n.get("ssid") or "").strip()
-        if s and s not in seen:
-            seen.add(s)
-            uniq.append((s, n.get("level", -100), bool(n.get("is_secure", True))))
-    with open(sys.argv[2], "w", encoding="utf-8") as f:
-        for s, lvl, sec in uniq[:15]:
-            f.write(f"{s}\t{lvl}\t{sec}\n")
-except Exception:
-    pass
-' "$raw_scan" "$scan_file" 2>/dev/null || true
-                fi
-
-                # Fallback AWK thuần POSIX nếu máy không có Python hoặc Python chưa ghi được file
-                if [ ! -s "$scan_file" ] && command -v awk >/dev/null 2>&1; then
-                    printf '%s\n' "$raw_scan" | awk -F'"ssid":"' '
-{
-    for (i = 2; i <= NF; i++) {
-        split($i, a, "\"");
-        s = a[1];
-        if (s == "") continue;
-        lvl = -100;
-        if (match($i, /"level":-?[0-9]+/)) {
-            substr_lvl = substr($i, RSTART, RLENGTH);
-            split(substr_lvl, b, ":");
-            lvl = b[2] + 0;
-        }
-        sec = "True";
-        if (match($i, /"is_secure":(true|false)/)) {
-            substr_sec = substr($i, RSTART, RLENGTH);
-            split(substr_sec, c, ":");
-            if (c[2] == "false") sec = "False";
-        }
-        if (!(s in seen)) {
-            seen[s] = 1;
-            order[++count] = s;
-            levels[s] = lvl;
-            secures[s] = sec;
-        } else if (lvl > levels[s]) {
-            levels[s] = lvl;
-        }
-    }
-}
-END {
-    for (j = 1; j <= count && j <= 15; j++) {
-        name = order[j];
-        print name "\t" levels[name] "\t" secures[name];
-    }
-}
-' > "$scan_file" 2>/dev/null || true
-                fi
-            fi
-        fi
-
-        if [ -s "$scan_file" ]; then
-            scanned_count=$(wc -l < "$scan_file" | tr -d ' ')
-            printf '%s>> Tìm thấy %s mạng WiFi xung quanh loa:%s\n' "$C_GREEN" "$scanned_count" "$C_RESET"
-            printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-            idx=1
-            while IFS="$(printf '\t')" read -r net_ssid net_level net_sec || [ -n "$net_ssid" ]; do
-                [ -z "$net_ssid" ] && continue
-                sec_text="Khóa"
-                [ "$net_sec" = "False" ] && sec_text="Mở"
-                printf '  [%2d] %-28s (%s dBm) [%s]\n' "$idx" "$net_ssid" "$net_level" "$sec_text"
-                idx=$((idx + 1))
-            done < "$scan_file"
-            printf '  [ 0] Nhập tên WiFi thủ công (nếu WiFi bị ẩn)\n'
-            printf '%s----------------------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-
-            pick=$(read_r1_input ">> Chọn số thứ tự WiFi (1-$scanned_count) hoặc 0 để tự nhập [Mặc định: 1]: " "1")
-            pick=$(printf '%s' "$pick" | tr -d ' ')
-            if [ "$pick" -ge 1 ] 2>/dev/null && [ "$pick" -le "$scanned_count" ] 2>/dev/null; then
-                line_picked=$(sed -n "${pick}p" "$scan_file")
-                ssid=$(printf '%s' "$line_picked" | cut -f1)
-                sec_val=$(printf '%s' "$line_picked" | cut -f3)
-                if [ "$sec_val" = "False" ]; then
-                    secure="INSECURE"
-                else
-                    secure="WPA"
-                fi
-                printf '%s   -> Đã chọn mạng: %s (%s)%s\n' "$C_GREEN" "$ssid" "$secure" "$C_RESET"
-            fi
-        fi
-
+        # Bỏ quét Wi-Fi ở chế độ AP (chip Wi-Fi đang phát Hotspot không quét được) -> vào thẳng nhập tay
         while [ -z "$ssid" ]; do
             echo ""
             echo "Nhập thông tin mạng WiFi nhà để loa kết nối (2.4GHz):"
@@ -602,19 +449,14 @@ END {
             fi
         done
 
-        if [ "$secure" = "INSECURE" ]; then
-            echo "   -> Mạng không có mật khẩu (INSECURE)"
-            pass=""
+        pass=$(read_r1_input ">> Mật khẩu WiFi (nhấn Enter nếu WiFi không có pass): " "")
+        if [ -z "$pass" ]; then
+            secure="INSECURE"
+            echo "   -> Chế độ WiFi không mật khẩu (INSECURE)"
         else
-            pass=$(read_r1_input ">> Mật khẩu WiFi (nhấn Enter nếu WiFi không có pass): " "")
-            if [ -z "$pass" ]; then
-                secure="INSECURE"
-                echo "   -> Chế độ WiFi không mật khẩu (INSECURE)"
-            else
-                pass_len=$(printf '%s' "$pass" | wc -c)
-                if [ "$pass_len" -lt 8 ]; then
-                    printf '%s   [!] CẢNH BÁO: Mật khẩu WiFi thông thường từ 8 ký tự trở lên!%s\n' "$C_YELLOW" "$C_RESET"
-                fi
+            pass_len=$(printf '%s' "$pass" | wc -c)
+            if [ "$pass_len" -lt 8 ]; then
+                printf '%s   [!] CẢNH BÁO: Mật khẩu WiFi thông thường từ 8 ký tự trở lên!%s\n' "$C_YELLOW" "$C_RESET"
             fi
         fi
     fi
@@ -689,9 +531,7 @@ END {
                 if ensure_adb >/dev/null 2>&1; then
                     target_ser="${reboot_serial:-${found_ip}:5555}"
                     adb connect "$target_ser" >/dev/null 2>&1 || true
-                    adb -s "$target_ser" reboot </dev/null >/dev/null 2>&1 || true
-                    sleep 1
-                    adb disconnect "$target_ser" >/dev/null 2>&1 || true
+                    safe_adb_reboot "$target_ser"
                     printf '%s>> Đã gửi lệnh khởi động lại loa (%s)!%s\n' "$C_GREEN" "$found_ip" "$C_RESET"
                 fi
                 ;;
@@ -1360,11 +1200,13 @@ do_execute_install() {
         rb=$(read_r1_input "Khởi động lại loa ngay bây giờ? [y/N]: " "n")
         case "$(printf '%s' "$rb" | tr '[:upper:]' '[:lower:]')" in
             "y"|"yes")
-                adb -s "$SERIAL" reboot >/dev/null 2>&1 || true
+                safe_adb_reboot "$SERIAL"
                 printf '%s>> Đã gửi lệnh khởi động lại loa.%s\n' "$C_GREEN" "$C_RESET"
                 ;;
+            *)
+                adb disconnect "$SERIAL" </dev/null >/dev/null 2>&1 || true
+                ;;
         esac
-        adb disconnect "$SERIAL" >/dev/null 2>&1 || true
         echo ""
         read_r1_input "Nhấn Enter để quay lại menu chính..." "" >/dev/null || true
     else
@@ -1762,9 +1604,7 @@ run_firmware_update() {
     fi
 
     printf '%s>> [5/5] Khởi động lại loa để tự động flash lên %s...%s\n' "$C_GREEN" "$fw_next" "$C_RESET"
-    adb -s "$fw_serial" reboot </dev/null >/dev/null 2>&1 || true
-    sleep 1
-    adb disconnect "$fw_serial" >/dev/null 2>&1 || true
+    safe_adb_reboot "$fw_serial"
 
     echo ""
     printf '%s==========================================================%s\n' "$C_GREEN" "$C_RESET"
@@ -1793,19 +1633,19 @@ show_menu() {
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     printf '%s     BỘ CÀI ĐẶT PHICOMM R1 (AI-BOX PLUS)     %s\n' "$C_YELLOW" "$C_RESET"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-    echo "  1) Cài đặt trực tiếp qua WiFi Loa (AP Mode)"
-    printf '%s     -> Tải sẵn APK, kết nối WiFi loa (Cài mới hoặc Cập nhật)%s\n' "$C_GRAY" "$C_RESET"
+    echo ""
+    echo "  1) Cấu hình WiFi cho loa (AP Mode)"
     echo ""
     echo "  2) Cài đặt qua mạng LAN (Quét tìm IP loa)"
-    printf '%s     -> Tùy chọn cài mới (gỡ app cũ) hoặc cập nhật (giữ token)%s\n' "$C_GRAY" "$C_RESET"
     echo ""
-    echo "  3) Cấu hình WiFi cho loa (chế độ AP 192.168.43.1)"
-    printf '%s     -> Kết nối loa vào WiFi nhà sau khi reset%s\n' "$C_GRAY" "$C_RESET"
+    echo "  3) Cài đặt trực tiếp qua WiFi Loa (AP Mode)"
     echo ""
-    echo "  4) Quét tìm IP, Kiểm tra Firmware & Khởi động lại loa trong LAN"
-    echo "  5) Kiểm tra & Cập nhật Firmware ROM lên 3448 (Fix lỗi LED)"
-    printf '%s     -> Ưu tiên file cục bộ, tự tải online nếu chưa có (LAN/AP)%s\n' "$C_GRAY" "$C_RESET"
+    echo "  4) Quét LAN, kiểm tra ROM & Khởi động lại loa"
+    echo ""
+    echo "  5) Cập nhật Firmware ROM lên 3448 (Fix lỗi LED)"
+    echo ""
     echo "  6) Thoát"
+    echo ""
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     CHOICE=$(read_r1_input "Chọn [1-6]: " "6")
     CHOICE=$(printf '%s' "$CHOICE" | tr -d ' \r\n')
@@ -1846,13 +1686,13 @@ while :; do
     show_menu
     case "$CHOICE" in
         1)
-            run_ap_install
+            run_wifi_config
             ;;
         2)
             run_lan_install
             ;;
         3)
-            run_wifi_config
+            run_ap_install
             ;;
         4)
             scan_speaker_ip
@@ -1870,8 +1710,7 @@ while :; do
                     if [ -n "$rb_ip" ]; then
                         printf '%s>> Đang kết nối ADB và gửi lệnh khởi động lại loa %s...%s\n' "$C_CYAN" "$rb_ip" "$C_RESET"
                         if ensure_adb && robust_adb_connect "$rb_ip:5555" "$rb_ip"; then
-                            adb -s "$rb_ip:5555" reboot </dev/null >/dev/null 2>&1 || true
-                            adb disconnect "$rb_ip:5555" >/dev/null 2>&1 || true
+                            safe_adb_reboot "$rb_ip:5555"
                             printf '%s   [OK] Đã gửi lệnh khởi động lại loa %s!%s\n' "$C_GREEN" "$rb_ip" "$C_RESET"
                         else
                             printf '%s   [LỖI] Không kết nối được ADB tới %s:5555.%s\n' "$C_RED" "$rb_ip" "$C_RESET"
