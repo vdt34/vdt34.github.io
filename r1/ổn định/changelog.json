@@ -1,0 +1,74 @@
+[
+  {
+    "version": "1.1.41",
+    "date": "2026-12-15",
+    "changes": [
+      "Bổ sung giải mã nhạc YouTube 4 tầng (cấu hình từ xa yt_resolvers.json, tự tìm Invidious/Piped, NewPipe Extractor và tự fallback sang Zing MP3) kèm vá lỗi VerifyError.",
+      "Vá lỗi chữ ký JNI của TensorFlow Lite (R1NeuralVad) giúp lọc nhiễu GTCRN + Soft Noise Gate khởi động ổn định trên mọi loa Android 5.1.1.",
+      "Thêm đổi tên loa AirPlay/DLNA, sửa mở đài Tiếng nói Việt Nam (VOV), gom gọn mục Tên loa & Bộ đàm LAN trên WebUI và bổ sung bộ cài macOS (.command)."
+    ]
+  },
+  {
+    "version": "1.1.40",
+    "date": "2026-12-15",
+    "changes": [
+      "Khắc phục triệt để tra cứu Giá vàng SJC (đọc chuẩn triệu đồng/lượng), Giá xăng dầu Petrolimex và Xổ số 3 miền trên Android 5.1.1.",
+      "Đổi đọc IP sau cài đặt sóng âm sang MP3 offline, cập nhật giọng hướng dẫn AP + tối ưu nén âm thanh giúp APK nhẹ hơn ~1.2 MB."
+    ]
+  },
+  {
+    "version": "1.1.39",
+    "date": "2026-12-14",
+    "changes": [
+      "Tự động khởi chạy lại dịch vụ AI/Xiaozhi sau khi cài đặt Wi-Fi bằng sóng âm hoặc AP Mode để loa nhận lệnh nghe ngay không cần reboot.",
+      "Gọn nhẹ trang cấu hình Wi-Fi AP (bỏ mục quét Wi-Fi thừa, hiển thị rõ ký tự mật khẩu và bỏ trang wifi.html cũ)."
+    ]
+  },
+  {
+    "version": "1.1.38",
+    "date": "2026-12-14",
+    "changes": [
+      "Hỗ trợ cài đặt Wi-Fi bằng sóng âm (FSK + QR Wi-Fi tại vdt34.github.io/r1/setup.html) cho iPhone, Android và Laptop.",
+      "Tối ưu trang cấu hình Wi-Fi AP Mode siêu gọn (tự chuyển thẳng không cần đăng nhập khi nối 192.168.43.1:8081)."
+    ]
+  },
+  {
+    "version": "1.1.37",
+    "date": "2026-12-14",
+    "changes": [
+      "Bổ sung tra cứu giá vàng, ngoại tệ, xăng dầu, xổ số, bản tin buổi sáng, đếm ngược, nhắc việc (TTS loa) và bộ đàm liên phòng LAN.",
+      "Hỗ trợ bỏ qua tạo mật khẩu khi cài sạch và tự động chuẩn hóa múi giờ Việt Nam (GMT+7)."
+    ]
+  },
+  {
+    "version": "1.1.36",
+    "date": "2026-12-13",
+    "changes": [
+      "Nâng cấp lọc nhiễu mic sang GTCRN AI + HPF 130 Hz + Neural VAD và hỗ trợ chỉnh Gain Mic trực tiếp.",
+      "Thay nhạc báo thức nhẹ nhàng kiểu iPhone, gọn nhẹ hơn."
+    ]
+  },
+  {
+    "version": "1.1.35",
+    "date": "2026-12-10",
+    "description": "Fix TTS"
+  },
+  {
+    "version": "1.1.34",
+    "date": "2026-12-09",
+    "title": "Khắc phục cắt âm đầu & cải thiện khung Chat",
+    "changes": [
+      "Khắc phục cắt âm đầu khi gọi trợ lý và Gemini Live, chống lặp lịch sử Chat khi nối lại mạng và bổ sung ngày giờ tin nhắn."
+    ]
+  },
+  {
+    "version": "1.1.33",
+    "date": "2026-12-08",
+    "title": "Loa thông minh AI Phicomm R1 — Hướng dẫn sử dụng",
+    "changes": [
+      "Nút bấm & vòng xoay trên đỉnh loa: Xoay vòng tròn theo chiều kim đồng hồ để tăng âm lượng, ngược chiều để giảm âm lượng; bấm nút 1 lần để bật/tắt nghe trợ lý AI (hoặc ngắt khi loa đang nói); bấm 2 lần để bật/tắt gọi đánh thức 'OK Nabu'; bấm 3 lần để bật/tắt Bluetooth; nhấn giữ 2 giây để dừng nhạc hoặc bật/tắt đèn; nhấn giữ 6 giây để bật chế độ phát WiFi (AP Mode) cài lại mạng.",
+      "Khẩu lệnh giọng nói (gọi 'OK Nabu' rồi nói): Mở nhạc YouTube/Zing MP3 ('Mở nhạc...'), mở đài VOV ('Mở VOV1 / VOV Giao thông'), chỉnh âm lượng, hẹn giờ tắt nhạc, đặt báo thức, đổi màu/hiệu ứng đèn LED, hỏi thời tiết & tin tức, đọc bản tin buổi sáng, điều khiển nhà thông minh (Home Assistant/Tuya), nhắn Zalo và hỏi 'Hướng dẫn sử dụng loa / Thông tin thiết bị' để loa tự đọc lại hướng dẫn cùng địa chỉ IP.",
+      "Trang quản trị WebUI (mở trình duyệt nhập http://<IP-loa>:8081): Gồm 3 tab gọn nhẹ — Media (phát nhạc YouTube/Zing/VOV/DLNA, EQ 31-Band, Bluetooth/AirPlay/Stereo đa loa, hẹn giờ ngủ, 9 hiệu ứng LED đồng bộ theo nhạc và âm lượng), Chat (nhắn tin trực tiếp chế độ im lặng mặc định 🔇/🔊, chỉnh nhanh Micro & Đánh thức) và System (chọn Não AI XiaoZhi / Gemini Live & Flash / Custom AI Ollama, tích hợp nhà thông minh, cập nhật OTA và đàm thoại 2 chiều /voice)."
+    ]
+  }
+]
