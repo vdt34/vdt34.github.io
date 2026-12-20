@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phicomm R1 — Sonic Wi-Fi Setup</title>
+  <style>
+    :root {
+      --bg: #F5F5F7;
+      --card: #FFFFFF;
+      --text: #1D1D1F;
+      --muted: #6E6E73;
+      --accent: #007AFF;
+      --border: #E5E5EA;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap {
+      max-width: 420px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    p {
+      margin: 0 0 18px;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      margin-bottom: 14px;
+      background: #FAFAFA;
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    .progress-wrap {
+      margin-top: 14px;
+      height: 8px;
+      border-radius: 99px;
+      background: var(--border);
+      overflow: hidden;
+    }
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.08s linear;
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Cấu hình Wi-Fi bằng Sóng Âm</h1>
+      <p>Đặt điện thoại gần loa Phicomm R1 (cách 20–50 cm), tăng âm lượng điện thoại lên ~80% rồi bấm phát.</p>
+
+      <label for="ssid">Tên Wi-Fi (SSID)</label>
+      <input id="ssid" type="text" placeholder="Ví dụ: Nha_Toi_2.4G" autocomplete="off">
+
+      <label for="pass">Mật khẩu Wi-Fi</label>
+      <input id="pass" type="password" placeholder="Để trống nếu mạng mở" autocomplete="off">
+
+      <button id="sendBtn" type="button">Phát sóng âm cấu hình</button>
+
+      <div class="progress-wrap">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div id="statusText" class="status">Sẵn sàng (BFSK 1800/2200/2600 Hz, 40ms/bit)</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var FREQ_0 = 1800;
+      var FREQ_1 = 2200;
+      var FREQ_SYNC = 2600;
+      var SYMBOL_SEC = 0.04;
+
+      var ssidInput = document.getElementById('ssid');
+      var passInput = document.getElementById('pass');
+      var sendBtn = document.getElementById('sendBtn');
+      var progressBar = document.getElementById('progressBar');
+      var statusText = document.getElementById('statusText');
+
+      function crc16Ccitt(bytes) {
+        var crc = 0xFFFF;
+        for (var i = 0; i < bytes.length; i++) {
+          crc ^= (bytes[i] & 0xFF) << 8;
+          for (var b = 0; b < 8; b++) {
+            crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+            crc &= 0xFFFF;
+          }
+        }
+        return crc;
+      }
+
+      function buildPacket(ssid, password) {
+        var enc = new TextEncoder();
+        var ssidBytes = enc.encode(ssid);
+        var passBytes = enc.encode(password);
+        if (ssidBytes.length < 1 || ssidBytes.length > 32) {
+          throw new Error('SSID phải từ 1 đến 32 bytes');
+        }
+        if (passBytes.length > 64) {
+          throw new Error('Mật khẩu tối đa 64 bytes');
+        }
+
+        var payload = [ssidBytes.length];
+        for (var i = 0; i < ssidBytes.length; i++) payload.push(ssidBytes[i]);
+        payload.push(passBytes.length);
+        for (var j = 0; j < passBytes.length; j++) payload.push(passBytes[j]);
+
+        var crc = crc16Ccitt(payload);
+        var frame = [0xAA, 0x55].concat(payload, [(crc >> 8) & 0xFF, crc & 0xFF]);
+        return { frame: frame, crc: crc };
+      }
+
+      function transmit() {
+        var ssid = ssidInput.value.trim();
+        var pass = passInput.value;
+        var pkt;
+        try {
+          pkt = buildPacket(ssid, pass);
+        } catch (err) {
+          statusText.textContent = 'Lỗi: ' + err.message;
+          return;
+        }
+
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        var ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          ctx.resume();
+        }
+
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        gain.gain.setValueAtTime(0.0, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        var symbols = [FREQ_SYNC, FREQ_SYNC, FREQ_SYNC, FREQ_SYNC];
+        for (var i = 0; i < pkt.frame.length; i++) {
+          var byteVal = pkt.frame[i];
+          for (var bit = 7; bit >= 0; bit--) {
+            symbols.push(((byteVal >> bit) & 1) ? FREQ_1 : FREQ_0);
+          }
+        }
+
+        var startTime = ctx.currentTime + 0.05;
+        gain.gain.setValueAtTime(0.85, startTime);
+        for (var s = 0; s < symbols.length; s++) {
+          osc.frequency.setValueAtTime(symbols[s], startTime + s * SYMBOL_SEC);
+        }
+        var endTime = startTime + symbols.length * SYMBOL_SEC;
+        gain.gain.setValueAtTime(0.0, endTime);
+
+        osc.start(startTime);
+        osc.stop(endTime + 0.05);
+
+        sendBtn.disabled = true;
+        var totalMs = symbols.length * SYMBOL_SEC * 1000;
+        statusText.textContent = 'Đang phát ' + pkt.frame.length + ' bytes (CRC=0x' +
+          pkt.crc.toString(16).toUpperCase().padStart(4, '0') + ')...';
+
+        var t0 = performance.now();
+        var timer = setInterval(function () {
+          var pct = Math.min(100, ((performance.now() - t0) / totalMs) * 100);
+          progressBar.style.width = pct.toFixed(0) + '%';
+          if (pct >= 100) {
+            clearInterval(timer);
+          }
+        }, 50);
+
+        osc.onended = function () {
+          clearInterval(timer);
+          progressBar.style.width = '100%';
+          sendBtn.disabled = false;
+          statusText.textContent = 'Đã phát xong! Chờ loa kết nối Wi-Fi.';
+          ctx.close();
+        };
+      }
+
+      sendBtn.addEventListener('click', transmit);
+    })();
+  </script>
+</body>
+</html>
