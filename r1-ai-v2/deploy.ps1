@@ -1,0 +1,118 @@
+param(
+    [string]$Ip = "192.168.50.169",
+    [switch]$Reboot
+)
+
+$ErrorActionPreference = "Continue"
+$Target = "${Ip}:5555"
+$Pkg = "com.vdt.r1ai"
+$ApkPath = Join-Path $PSScriptRoot "app\build\outputs\apk\release\app-release.apk"
+$RemoteApk = "/data/local/tmp/r1-ai-v2.apk"
+$RemoteLog = "/data/local/tmp/install.log"
+
+if (-not (Test-Path $ApkPath)) {
+    Write-Error "APK not found at: $ApkPath"
+    exit 1
+}
+
+Write-Host "[1/5] Connecting to $Target ..."
+$connOut = & adb connect $Target 2>&1 | Out-String
+Write-Host $connOut.Trim()
+if ($LASTEXITCODE -ne 0 -or $connOut -match "unable to connect|cannot connect|failed to connect") {
+    Write-Error "Failed to connect to $Target"
+    exit 1
+}
+& adb -s $Target wait-for-device 2>&1 | Out-Null
+
+Write-Host "[2/5] Pushing $ApkPath -> $RemoteApk ..."
+$pushOut = & adb -s $Target push $ApkPath $RemoteApk 2>&1 | Out-String
+Write-Host $pushOut.Trim()
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to push APK"
+    exit 1
+}
+
+Write-Host "[3/5] Starting detached pm install -r ..."
+& adb connect $Target 2>&1 | Out-Null
+& adb -s $Target wait-for-device 2>&1 | Out-Null
+$startOut = & adb -s $Target shell "rm -f $RemoteLog; trap '' HUP; pm install -r $RemoteApk < /dev/null > $RemoteLog 2>&1 &" 2>&1 | Out-String
+if ($startOut -match "error: closed|device .* not found|offline") {
+    & adb disconnect $Target 2>&1 | Out-Null
+    & adb connect $Target 2>&1 | Out-Null
+    & adb -s $Target wait-for-device 2>&1 | Out-Null
+    & adb -s $Target shell "rm -f $RemoteLog; trap '' HUP; pm install -r $RemoteApk < /dev/null > $RemoteLog 2>&1 &" 2>&1 | Out-Null
+}
+
+Write-Host "[4/5] Polling $RemoteLog (every 5s, max 45s) ..."
+$installOut = ""
+for ($elapsed = 0; $elapsed -lt 45; $elapsed += 5) {
+    Start-Sleep -Seconds 5
+    $logOut = & adb -s $Target shell "cat $RemoteLog" 2>&1 | Out-String
+    if ($logOut -match "error: closed|device .* not found|offline") {
+        & adb connect $Target 2>&1 | Out-Null
+        & adb -s $Target wait-for-device 2>&1 | Out-Null
+        $logOut = & adb -s $Target shell "cat $RemoteLog" 2>&1 | Out-String
+    }
+    $installOut = $logOut.Trim()
+    if ($installOut -match "Success" -or $installOut -match "Failure") {
+        break
+    }
+    Write-Host "  ... waiting ($($elapsed + 5)s)"
+}
+
+Write-Host "Install log: $installOut"
+
+if ($installOut -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
+    Write-Warning "Signature mismatch detected (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Uninstalling $Pkg and retrying..."
+    & adb -s $Target uninstall $Pkg 2>&1 | Out-String | Write-Host
+    & adb -s $Target shell "rm -f $RemoteLog; trap '' HUP; pm install -r $RemoteApk < /dev/null > $RemoteLog 2>&1 &" 2>&1 | Out-Null
+    $installOut = ""
+    for ($elapsed = 0; $elapsed -lt 45; $elapsed += 5) {
+        Start-Sleep -Seconds 5
+        $logOut = & adb -s $Target shell "cat $RemoteLog" 2>&1 | Out-String
+        $installOut = $logOut.Trim()
+        if ($installOut -match "Success" -or $installOut -match "Failure") {
+            break
+        }
+    }
+    Write-Host "Retry install log: $installOut"
+}
+
+& adb -s $Target shell "rm -f $RemoteApk $RemoteLog" 2>&1 | Out-Null
+
+if ($installOut -notmatch "Success") {
+    Write-Error "APK installation failed: $installOut"
+    exit 1
+}
+
+if ($Reboot) {
+    Write-Host "[5/5] Rebooting R1 speaker ($Target) ..."
+    & adb -s $Target reboot 2>&1 | Out-String | Write-Host
+    Write-Host "Waiting 25s for speaker to boot..."
+    Start-Sleep -Seconds 25
+    $webOk = $false
+    for ($elapsed = 0; $elapsed -lt 45; $elapsed += 3) {
+        try {
+            $resp = Invoke-WebRequest -Uri "http://${Ip}:8081" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
+            if ($resp.StatusCode -eq 200) {
+                $webOk = $true
+                break
+            }
+        } catch {
+        }
+        Write-Host "  ... waiting for WebUI (${elapsed}s/45s)"
+        Start-Sleep -Seconds 3
+    }
+    if ($webOk) {
+        Write-Host "Speaker rebooted and BootReceiver started WebUI successfully (200 OK)!"
+    } else {
+        Write-Warning "WebUI did not respond within 45s after reboot."
+    }
+} else {
+    Write-Host "[5/5] Restarting $Pkg ..."
+    & adb -s $Target shell "am force-stop $Pkg; am start -n $Pkg/.MainActivity" 2>&1 | Out-String | Write-Host
+    Start-Sleep -Seconds 2
+}
+
+Write-Host "Deploy complete!"
+Write-Host "WebUI: http://${Ip}:8081"
