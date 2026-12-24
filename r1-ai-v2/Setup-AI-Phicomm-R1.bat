@@ -4,7 +4,7 @@ rem Tu tai bo cai (install.ps1) va ban moi nhat cua app tu heylily.net/r1/ roi c
 rem Neu canh tep nay co install.ps1 thi dung tep do (khong tai bo cai).
 title Cai dat AIbox Phicomm R1 vao loa Phicomm R1
 setlocal EnableExtensions
-if not defined NABU_R1_BASE set "NABU_R1_BASE=https://vdt34.github.io/r1"
+if not defined NABU_R1_BASE set "NABU_R1_BASE=https://vdt34.github.io/r1-ai-v2"
 set "R1_BAT_DIR=%~dp0"
 cd /d "%~dp0"
 
