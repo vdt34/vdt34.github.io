@@ -1,20 +1,36 @@
 param(
-    [string]$Ip = "192.168.50.169",
     [switch]$Reboot
 )
 
 $ErrorActionPreference = "Continue"
+
+$Ip = (Read-Host "Nhap IP loa Phicomm R1").Trim()
+if ([string]::IsNullOrWhiteSpace($Ip)) {
+    Write-Error "IP khong duoc de trong."
+    exit 1
+}
+
 $Target = "${Ip}:5555"
 $Pkg = "com.vdt.r1ai"
-$ApkPath = Join-Path $PSScriptRoot "app\build\outputs\apk\release\app-release.apk"
+
+# Tìm file APK nằm ngay cạnh script này (ưu tiên app-release.apk nếu có nhiều file)
+$ApkPath = Join-Path $PSScriptRoot "app-release.apk"
+if (-not (Test-Path $ApkPath)) {
+    $FoundApk = Get-ChildItem -Path $PSScriptRoot -Filter "*.apk" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($FoundApk) {
+        $ApkPath = $FoundApk.FullName
+    }
+}
+
 $RemoteApk = "/data/local/tmp/r1-ai-v2.apk"
 $RemoteLog = "/data/local/tmp/install.log"
 
 if (-not (Test-Path $ApkPath)) {
-    Write-Error "APK not found at: $ApkPath"
+    Write-Error "APK not found next to script in: $PSScriptRoot"
     exit 1
 }
 
+Write-Host "Using APK: $ApkPath"
 Write-Host "[1/5] Connecting to $Target ..."
 $connOut = & adb connect $Target 2>&1 | Out-String
 Write-Host $connOut.Trim()
