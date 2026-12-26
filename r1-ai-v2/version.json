@@ -1,0 +1,15 @@
+{
+    "versionCode":  8,
+    "versionName":  "1.0.3",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.3.apk",
+    "sha256":  "217858d61a791b7a3515c0e681cd1975d1f23118b1da15f4306e9476c7c78c81",
+    "size":  5030724,
+    "date":  "2026-12-27",
+    "changelog":  [
+                      "Thêm cập nhật OTA tự động và hẹn giờ tự động khởi động lại loa",
+                      "Thêm máy chủ HTTPS LAN (:8443) cho Voice Intercom và nút chuyển nhanh HTTP/HTTPS",
+                      "Chuyển menu điều khiển Telegram xuống bàn phím cố định phía dưới",
+                      "Thiết kế lại tab System theo phong cách iOS Settings và thêm tab Home điều khiển Tuya/eWeLink (tự ẩn khi chưa có thiết bị)",
+                      "Đồng bộ giao diện Liquid Glass, sửa lỗi tương thích Android 5.1.1 (API 22) và tối ưu RAM/CPU"
+                  ]
+}

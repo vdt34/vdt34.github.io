@@ -1,496 +1,321 @@
+﻿param(
+    [string]$Ip = "",
+    [switch]$Yes,
+    [switch]$DryRun,
+    [switch]$Wifi,
+    [switch]$Scan,
+    [switch]$Clean,
+    [switch]$Update,
+    [switch]$AiOnly,
+    [string]$LocalDir = "",
+    [string]$ApkBase = ""
+)
+
 # =================================================================
-# BỘ CÀI ĐẶT PHICOMM R1 - Windows (PowerShell)
-# APK cố định: app-release.apk tại https://vdt34.github.io/r1-ai-v2/
-# Cơ chế: Local -> Cache -> GitHub (không dò version.json)
+# BỘ CÀI ĐẶT PHICOMM R1 - WINDOWS (PowerShell 5.1 / 7+)
+# Đồng bộ 1:1 với install.sh
+# Tự chọn APK mới nhất: Local semver -> version.json -> app-release.apk
+# URL gốc: https://vdt34.github.io/r1-ai-v2/
 # =================================================================
 
-$ErrorActionPreference = "SilentlyContinue"
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = "Continue"
+$ProgressPreference = "SilentlyContinue"
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    [Console]::InputEncoding = [System.Text.Encoding]::UTF8
+} catch {}
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
-$USER_IP        = ""
-$ASSUME_YES     = ""
-$R1_DRYRUN      = if ($env:R1_DRYRUN) { $env:R1_DRYRUN } else { "0" }
-$RUN_WIFI_CLI   = ""
-$RUN_SCAN_CLI   = ""
-$RUN_AIONLY_CLI = ""
-$RUN_CLEAN_CLI  = ""
-
-if ($env:R1_BAT_DIR -and (Test-Path $env:R1_BAT_DIR)) {
-    $SCRIPT_DIR = (Resolve-Path $env:R1_BAT_DIR).Path
+if (-not [string]::IsNullOrWhiteSpace($LocalDir)) {
+    $script:ScriptDir = $LocalDir.TrimEnd('\', '/')
+} elseif (-not [string]::IsNullOrWhiteSpace($env:R1_BAT_DIR) -and (Test-Path $env:R1_BAT_DIR)) {
+    $script:ScriptDir = $env:R1_BAT_DIR.TrimEnd('\', '/')
+} elseif (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+    $script:ScriptDir = $PSScriptRoot.TrimEnd('\', '/')
 } else {
-    $SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Definition
-    if (-not $SCRIPT_DIR) { $SCRIPT_DIR = "." }
+    $script:ScriptDir = (Get-Location).Path.TrimEnd('\', '/')
 }
 
-$CACHE_DIR   = Join-Path $env:TEMP "r1_cache"
-$BASE_URL    = if ($env:NABU_R1_BASE) { $env:NABU_R1_BASE } else { "https://vdt34.github.io/r1-ai-v2" }
-$APK_NAME    = "app-release.apk"
-$PKG_NAME    = "com.vdt.r1ai"
-$REMOTE_APK  = "/data/local/tmp/r1-ai-v2.apk"
-$REMOTE_LOG  = "/data/local/tmp/install.log"
-$OTA_STAGES  = @("3119","3166","3174","3318","3331","3415")
-$R1_PROGRESS_ACTIVE = $false
-$TOTAL_FOUND = 0
-$SERIAL      = ""
-$TARGET_IP   = ""
-$scan_tmp    = ""
+$script:BaseUrl = if (-not [string]::IsNullOrWhiteSpace($ApkBase)) {
+    $ApkBase.TrimEnd('/')
+} elseif (-not [string]::IsNullOrWhiteSpace($env:NABU_R1_BASE)) {
+    $env:NABU_R1_BASE.TrimEnd('/')
+} else {
+    "https://vdt34.github.io/r1-ai-v2"
+}
 
-# ---------------- CLI parsing ----------------
-$argsList = @($args)
-$i = 0
-while ($i -lt $argsList.Count) {
-    $a = $argsList[$i]
-    switch -Regex ($a) {
-        '^192\.168\.43\.1(:.*)?$'              { $USER_IP = "192.168.43.1" }
-        '^(-Ip|--ip|-ip)$'                     { $i++; if ($i -lt $argsList.Count) { $USER_IP = $argsList[$i] } }
-        '^\d{1,3}(\.\d{1,3}){3}(:\d+)?$'       { $USER_IP = $a }
-        '^(-Yes|-y|--yes|-yes)$'               { $ASSUME_YES = "1" }
-        '^(-DryRun|--dry-run|-dryrun)$'        { $R1_DRYRUN = "1" }
-        '^(-Wifi|--wifi|-wifi)$'               { $RUN_WIFI_CLI = "1" }
-        '^(-Scan|--scan|-scan)$'               { $RUN_SCAN_CLI = "1" }
-        '^(-Clean|--clean|-clean)$'            { $RUN_CLEAN_CLI = "1" }
-        '^(-Update|--update|-update|-AiOnly|--ai-only|-aionly|-ai)$' { $RUN_AIONLY_CLI = "1" }
-        '^(-LocalDir|--local-dir)$'            { $i++; if ($i -lt $argsList.Count) { $SCRIPT_DIR = $argsList[$i] } }
-        '^(-ApkBase|--apk-base)$'              { $i++; if ($i -lt $argsList.Count) { $BASE_URL = $argsList[$i] } }
+$script:CacheDir = Join-Path $env:TEMP "r1_cache"
+$script:ApkName = "app-release.apk"
+$script:ApkUrl = ""
+$script:ApkVersion = ""
+$script:ApkSha256 = ""
+$script:OtaWifiSsid = ""
+$script:OtaWifiPass = ""
+$script:OtaWifiSecure = "WPA"
+$script:PkgName = "com.vdt.r1ai"
+$script:RemoteApk = "/data/local/tmp/r1-ai-v2.apk"
+$script:RemoteLog = "/data/local/tmp/install.log"
+$script:OtaStages = @("3119", "3166", "3174", "3318", "3331", "3415")
+$script:AdbExe = ""
+$script:FoundSpeakers = @()
+$script:SkipMenuPause = $false
+$script:ProgressActive = $false
+
+$script:IsDryRun = [bool]($DryRun -or $env:R1_DRYRUN -eq "1")
+$script:AssumeYes = [bool]$Yes
+
+# ------------------------------------------------------------------------------
+# UI HELPERS
+# ------------------------------------------------------------------------------
+function Complete-R1Progress {
+    if ($script:ProgressActive) {
+        try {
+            $pad = " " * 78
+            Write-Host "`r$pad`r" -NoNewline
+        } catch {}
+        $script:ProgressActive = $false
     }
-    $i++
 }
-
-# ---------------- UI colors ----------------
-function Write-UiLine {
-    param([string]$Tag, [string]$Color, [string]$Msg)
-    Complete-R1Progress
-    Write-Host ("{0}: {1}" -f $Tag, $Msg) -ForegroundColor $Color
-}
-function Ui-Guide { param([string]$m) Write-UiLine "HD"   "Cyan"    $m }
-function Ui-Ok    { param([string]$m) Write-UiLine "OK"   "Green"   $m }
-function Ui-Warn  { param([string]$m) Write-UiLine "WARN" "Yellow"  $m }
-function Ui-Err   { param([string]$m) Write-UiLine "ERR"  "Red"     $m }
 
 function Set-R1Progress {
     param([int]$Percent, [string]$Status)
-    if ($Percent -lt 0)   { $Percent = 0 }
+    if ($Percent -lt 0) { $Percent = 0 }
     if ($Percent -gt 100) { $Percent = 100 }
-    $filled = [int]($Percent / 5)
-    $empty  = 20 - $filled
+    $filled = [int][math]::Floor($Percent / 5)
+    $empty = 20 - $filled
     $bar = ("#" * $filled) + ("." * $empty)
-    if ([Console]::IsOutputRedirected) {
-        Write-Host ("~ {0} {1,3}%" -f $Status, $Percent)
-    } else {
-        $line = "~ {0} [{1}] {2,3}%" -f $Status, $bar, $Percent
-        Write-Host -NoNewline ("`r" + $line.PadRight(90))
-    }
-    $script:R1_PROGRESS_ACTIVE = $true
-}
-function Complete-R1Progress {
-    if ($script:R1_PROGRESS_ACTIVE) {
-        if (-not [Console]::IsOutputRedirected) {
-            Write-Host ("`r" + (" " * 90) + "`r") -NoNewline
-        }
-        $script:R1_PROGRESS_ACTIVE = $false
-    }
-}
-function Clear-RunScreen {
-    Complete-R1Progress
-    if (-not [Console]::IsOutputRedirected) { Clear-Host }
+    Write-Host ("`r~ {0,-38} [{1}] {2,3}%" -f $Status, $bar, $Percent) -NoNewline -ForegroundColor Cyan
+    $script:ProgressActive = $true
 }
 
-function Read-R1Input {
-    param([string]$Prompt, [string]$Default = "")
+function Clear-RunScreen {
     Complete-R1Progress
-    if ($ASSUME_YES -eq "1" -or $R1_DRYRUN -eq "1") { return $Default }
-    Write-Host -NoNewline $Prompt
+    try { Clear-Host } catch {}
+}
+
+function Write-UiGuide { param([string]$Msg) Complete-R1Progress; Write-Host "HD: $Msg" -ForegroundColor Cyan }
+function Write-UiOk    { param([string]$Msg) Complete-R1Progress; Write-Host "OK: $Msg" -ForegroundColor Green }
+function Write-UiWarn  { param([string]$Msg) Complete-R1Progress; Write-Host "WARN: $Msg" -ForegroundColor Yellow }
+function Write-UiErr   { param([string]$Msg) Complete-R1Progress; Write-Host "ERR: $Msg" -ForegroundColor Red }
+
+function Read-R1Input {
+    param([string]$Prompt, [string]$DefaultValue = "")
+    Complete-R1Progress
+    if ($script:AssumeYes -or $script:IsDryRun) {
+        return $DefaultValue
+    }
+    Write-Host $Prompt -NoNewline
     $val = Read-Host
-    if ($null -eq $val) { $val = "" }
+    if ($null -eq $val) { return $DefaultValue }
     $val = $val.Trim()
-    if ([string]::IsNullOrEmpty($val)) { $val = $Default }
+    if ([string]::IsNullOrEmpty($val)) { return $DefaultValue }
     return $val
 }
 
-# ---------------- Tool detection ----------------
-function Find-Python {
-    foreach ($c in @("python","python3","py")) {
-        $p = Get-Command $c -ErrorAction SilentlyContinue
-        if ($p) {
-            & $p.Source -c "import socket" 2>$null
-            if ($LASTEXITCODE -eq 0) { return $p.Source }
+# ------------------------------------------------------------------------------
+# 1. NETWORK & ADB HELPERS (CÓ TIMEOUT CHỐNG TREO)
+# ------------------------------------------------------------------------------
+function Test-R1TcpPort {
+    param([string]$HostIp, [int]$Port, [int]$TimeoutMs = 1000)
+    $client = $null
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect($HostIp, $Port, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutMs, $false)) {
+            return $false
         }
+        $client.EndConnect($iar)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($null -ne $client) {
+            try { $client.Close() } catch {}
+            try { $client.Dispose() } catch {}
+        }
+    }
+}
+
+function Find-AdbExe {
+    $cmd = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) {
+        return $cmd.Source
+    }
+    $cands = @(
+        (Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"),
+        (Join-Path $script:ScriptDir "platform-tools\adb.exe"),
+        (Join-Path $script:ScriptDir "adb.exe")
+    )
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path $c)) { return $c }
     }
     return ""
 }
-$PY_BIN = Find-Python
-
-function Test-R1TcpPort {
-    param([string]$HostName, [int]$Port, [double]$TimeoutSec = 1.0)
-    try {
-        $client = New-Object System.Net.Sockets.TcpClient
-        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
-        $ok = $iar.AsyncWaitHandle.WaitOne([TimeSpan]::FromSeconds($TimeoutSec))
-        if (-not $ok) { $client.Close(); return $false }
-        $client.EndConnect($iar)
-        $client.Close()
-        return $true
-    } catch { return $false }
-}
-
-function Ensure-Dir { param([string]$Path) if (-not (Test-Path $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null } }
-
-# ---------------- 1. Tools ----------------
-function Setup-Tools {
-    Ensure-Dir (Join-Path $env:USERPROFILE ".android")
-    Ensure-Dir $CACHE_DIR
-    if ($R1_DRYRUN -eq "1") { return }
-    # adb: check PATH; nếu thiếu, cố gắng tải platform-tools
-    $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
-    if (-not $adbCmd) {
-        $adbLocal = Join-Path $SCRIPT_DIR "platform-tools\adb.exe"
-        if (Test-Path $adbLocal) {
-            $env:PATH = (Join-Path $SCRIPT_DIR "platform-tools") + ";" + $env:PATH
-        } else {
-            Ui-Warn "Không tìm thấy adb trong PATH. Tải platform-tools về $SCRIPT_DIR ..."
-            Set-R1Progress 10 "Tải platform-tools (Windows)"
-            $zip = Join-Path $CACHE_DIR "platform-tools.zip"
-            try {
-                Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $zip -UseBasicParsing -TimeoutSec 180
-                Expand-Archive -Path $zip -DestinationPath $SCRIPT_DIR -Force
-                $env:PATH = (Join-Path $SCRIPT_DIR "platform-tools") + ";" + $env:PATH
-            } catch { Ui-Warn "Tải platform-tools thất bại; bạn cần tự cài adb." }
-        }
-    }
-    Complete-R1Progress
-}
 
 function Ensure-Adb {
-    if ($R1_DRYRUN -eq "1") { return $true }
-    if (Get-Command adb -ErrorAction SilentlyContinue) { return $true }
-    Setup-Tools
-    if (Get-Command adb -ErrorAction SilentlyContinue) { return $true }
-    Ui-Err "Không tìm thấy adb trên Windows."
-    return $false
-}
-
-# ---------------- 2. Revive speaker via WebSocket 8080 ----------------
-function Revive-Speaker {
-    param([string]$Tip)
-    if ([string]::IsNullOrEmpty($Tip)) { return $false }
-    if ($R1_DRYRUN -eq "1") { return $true }
-    if (-not $PY_BIN) { return $false }
-    $pyCode = @'
-import sys, socket, base64, os, time
-ip = sys.argv[1]
-try:
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.settimeout(1.2)
-    if s.connect_ex((ip, 8080)) == 0:
-        key = base64.b64encode(os.urandom(16)).decode()
-        req = (f"GET / HTTP/1.1\r\nHost: {ip}:8080\r\n"
-               f"Upgrade: websocket\r\nConnection: Upgrade\r\n"
-               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
-        s.sendall(req.encode())
-        resp = s.recv(1024)
-        if b"101" in resp:
-            payload = b'{"type":"shell","type_id":"myshell","shell":"setprop service.adb.tcp.port 5555; stop adbd; start adbd"}'
-            mask = os.urandom(4)
-            header = bytearray([0x81, 0x80 | len(payload)]) + mask
-            masked = bytearray(payload[i] ^ mask[i % 4] for i in range(len(payload)))
-            s.sendall(header + masked)
-            time.sleep(0.2)
-    s.close()
-except Exception:
-    pass
-'@
-    try {
-        $tmpPy = Join-Path $CACHE_DIR "revive_ws.py"
-        Set-Content -Path $tmpPy -Value $pyCode -Encoding UTF8
-        & $PY_BIN $tmpPy $Tip 2>$null | Out-Null
-    } catch {}
-    return $true
-}
-
-function Safe-AdbReboot {
-    param([string]$Serial)
-    if ([string]::IsNullOrEmpty($Serial) -or $R1_DRYRUN -eq "1") { return }
-    try {
-        $p = Start-Process -FilePath "adb" -ArgumentList @("-s", $Serial, "reboot") -NoNewWindow -PassThru -RedirectStandardInput "NUL" -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 3
-        if ($p -and -not $p.HasExited) { try { $p.Kill() } catch {} }
-    } catch {}
-    Start-Sleep -Seconds 1
-    try { & adb disconnect $Serial 2>$null | Out-Null } catch {}
-}
-
-# ---------------- 3. WiFi config ----------------
-function Send-WifiConfig {
-    param([string]$TargetIp, [string]$Ssid, [string]$Pass, [string]$Secure = "WPA")
-    if ($R1_DRYRUN -eq "1") { return $true }
-    $payloadObj = @{ ssid = $Ssid; secure = $Secure; password = $Pass; mac = "" }
-    $payload = ($payloadObj | ConvertTo-Json -Compress)
-    $ports = @()
-    foreach ($p in @(8081, 8989, 8089)) { if (Test-R1TcpPort $TargetIp $p 2) { $ports += $p } }
-    if ($ports.Count -eq 0) { $ports = @(8081, 8989, 8089) }
-    foreach ($p in $ports) {
-        try {
-            $r = Invoke-WebRequest -Uri "http://${TargetIp}:${p}/api/configwifi" -Method POST -ContentType "application/json" -Body $payload -TimeoutSec 6 -UseBasicParsing
-            if ($r.Content -match 'success.*true') { return $true }
-        } catch {}
-    }
-    return $true
-}
-
-function Run-WifiConfig {
-    param([int]$FromApInstall = 0)
-    if ($FromApInstall -ne 1) {
-        Read-R1Input "Nhấn Enter khi đã kết nối WiFi 'Phicomm_R1_xxxx': " "" | Out-Null
-    }
-    if ($ASSUME_YES -eq "1" -or $R1_DRYRUN -eq "1") {
-        $ssid = "MyWiFi"; $pass = "12345678"; $secure = "WPA"
-    } else {
-        $ssid = ""
-        while ([string]::IsNullOrEmpty($ssid)) { $ssid = Read-R1Input "Tên WiFi nhà (SSID, 2.4GHz): " "" }
-        $pass = Read-R1Input "Mật khẩu WiFi (Enter nếu không có): " ""
-        $secure = if ([string]::IsNullOrEmpty($pass)) { "INSECURE" } else { "WPA" }
-    }
-    Clear-RunScreen
-    Ui-Guide "Giữ loa bật AP 192.168.43.1 trong lúc gửi WiFi."
-    Set-R1Progress 20 "Kiểm tra API 192.168.43.1"
-    $apOpen = (Test-R1TcpPort "192.168.43.1" 8081 2) -or (Test-R1TcpPort "192.168.43.1" 8989 2) -or (Test-R1TcpPort "192.168.43.1" 8089 2)
-    if (-not $apOpen -and $R1_DRYRUN -ne "1" -and $ASSUME_YES -ne "1") {
-        $cont = Read-R1Input "Chưa thấy cổng 8081/8989, vẫn gửi? [Y/n]: " "y"
-        if ($cont.ToLower() -in @("n","no")) { Ui-Warn "Đã hủy cấu hình WiFi."; return $false }
-    }
-    Set-R1Progress 65 "Gửi cấu hình WiFi -> $ssid"
-    Send-WifiConfig "192.168.43.1" $ssid $pass $secure | Out-Null
-    Set-R1Progress 100 "Hoàn tất"
-    Ui-Ok "Đã gửi WiFi '$ssid' tới loa."
-    if ($ASSUME_YES -eq "1" -or $R1_DRYRUN -eq "1") { return $true }
-
-    $scanNow = Read-R1Input "Dò IP loa ngay? [y/N]: " "n"
-    if ($scanNow.ToLower() -in @("y","yes")) {
-        $sec = 10
-        while ($sec -ge 1) {
-            $pct = 50 + (10 - $sec) * 4
-            Set-R1Progress $pct "Chờ loa nhận IP (${sec}s)"
-            Start-Sleep -Seconds 1
-            $sec--
-        }
-        $foundIp = ""
-        if ((Ensure-Adb) -and (Test-R1TcpPort "192.168.43.1" 5555 1)) {
-            & adb connect "192.168.43.1:5555" 2>$null | Out-Null
-            $apDhcp = (& adb -s "192.168.43.1:5555" shell getprop dhcp.wlan0.ipaddress 2>$null) -join "" -replace '\s',''
-            & adb disconnect "192.168.43.1:5555" 2>$null | Out-Null
-            if ($apDhcp -match '^\d{1,3}(\.\d{1,3}){3}$' -and $apDhcp -ne "192.168.43.1") { $foundIp = $apDhcp }
-        }
-        Complete-R1Progress
-        if ($foundIp) {
-            Ui-Ok "IP mới của loa: $foundIp"
-            $rb = Read-R1Input "Khởi động lại loa ($foundIp)? [Y/n]: " "y"
-            if ($rb.ToLower() -notin @("n","no")) { Safe-AdbReboot "192.168.43.1:5555" }
-        } else {
-            Ui-Warn "Chưa lấy được IP qua AP; chuyển về WiFi nhà rồi dùng [4] quét LAN."
-        }
-    }
-    return $true
-}
-
-# ---------------- 4. Subnet & scan ----------------
-function Detect-Subnet {
-    $sub = ""
-    if ($PY_BIN) {
-        $py = @'
-import socket
-try:
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.connect(("8.8.8.8", 80))
-    ip = s.getsockname()[0]; s.close()
-    p = ip.split(".")
-    if len(p) == 4 and p[0] not in ("127","0","169"):
-        print(f"{p[0]}.{p[1]}.{p[2]}")
-except Exception:
-    pass
-'@
-        try {
-            $tmp = Join-Path $CACHE_DIR "subnet.py"
-            Set-Content -Path $tmp -Value $py -Encoding UTF8
-            $sub = (& $PY_BIN $tmp 2>$null) -join ""
-            $sub = $sub.Trim()
-        } catch {}
-    }
-    if (-not $sub) {
-        try {
-            $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.*" } | Select-Object -First 1).IPAddress
-            if ($ip) { $p = $ip.Split("."); $sub = "$($p[0]).$($p[1]).$($p[2])" }
-        } catch {}
-    }
-    if (-not $sub) { $sub = "192.168.1" }
-    return $sub
-}
-
-function Scan-SpeakerIp {
-    param([string]$Sub = "")
-    if (-not $Sub) { $Sub = Detect-Subnet }
-    $script:scan_tmp = Join-Path $env:TEMP ("r1_scan_" + $PID)
-    if (Test-Path $script:scan_tmp) { Remove-Item $script:scan_tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    Ensure-Dir $script:scan_tmp
-
-    Clear-RunScreen
-    Ui-Guide "Cùng mạng $Sub.0/24; chờ quét IP loa."
-    Set-R1Progress 35 "Quét LAN $Sub.0/24"
-
-    $adbIpsFile = Join-Path $script:scan_tmp "adb_ips.txt"
-    if ($PY_BIN) {
-        $py = @'
-import sys, socket
-from concurrent.futures import ThreadPoolExecutor
-prefix = sys.argv[1]
-def probe(i):
-    ip = f"{prefix}.{i}"
-    for port in (5555, 8080, 8081):
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.5)
-        try:
-            if s.connect_ex((ip, port)) == 0:
-                return f"{ip}|{port}"
-        except Exception:
-            pass
-        finally:
-            try: s.close()
-            except Exception: pass
-    return None
-with ThreadPoolExecutor(max_workers=64) as ex:
-    for r in ex.map(probe, range(1, 255)):
-        if r: print(r)
-'@
-        try {
-            $tmpPy = Join-Path $script:scan_tmp "scan.py"
-            Set-Content -Path $tmpPy -Value $py -Encoding UTF8
-            $out = & $PY_BIN $tmpPy $Sub 2>$null
-            if ($out) { Set-Content -Path $adbIpsFile -Value $out -Encoding UTF8 }
-        } catch {}
-    } else {
-        # Fallback: quét song song bằng runspace đơn giản (tuần tự để tránh phức tạp)
-        $results = @()
-        for ($j = 1; $j -le 254; $j++) {
-            $target = "$Sub.$j"
-            if (Test-R1TcpPort $target 5555 0.5) { $results += "$target|5555" }
-            elseif (Test-R1TcpPort $target 8080 0.5) { $results += "$target|8080" }
-        }
-        if ($results.Count -gt 0) { Set-Content -Path $adbIpsFile -Value $results -Encoding UTF8 }
-    }
-
-    Set-R1Progress 80 "Xác thực ADB loa"
-    $script:TOTAL_FOUND = 0
-    $ipsFile = Join-Path $script:scan_tmp "ips.txt"
-    if ((Test-Path $adbIpsFile) -and ((Get-Item $adbIpsFile).Length -gt 0)) {
-        $lines = Get-Content $adbIpsFile
-        foreach ($line in $lines) {
-            $parts = $line.Trim().Split("|")
-            if ($parts.Count -lt 2) { continue }
-            $candIp = $parts[0].Trim()
-            $candPort = $parts[1].Trim()
-            if (-not $candIp) { continue }
-            if ($candPort -eq "8080" -and -not (Test-R1TcpPort $candIp 5555 1)) {
-                Revive-Speaker $candIp | Out-Null
-                Start-Sleep -Seconds 1
-            }
-            if (-not (Test-R1TcpPort $candIp 5555 1)) { continue }
-            $script:TOTAL_FOUND++
-            Add-Content -Path $ipsFile -Value $candIp -Encoding UTF8
-        }
-    }
-    Complete-R1Progress
-    if ($script:TOTAL_FOUND -gt 0) {
-        $ips = Get-Content $ipsFile
-        $listTxt = ""
-        for ($k = 0; $k -lt $ips.Count; $k++) { $listTxt += "[$($k+1)]$($ips[$k]) " }
-        Ui-Ok "Tìm thấy $($script:TOTAL_FOUND) loa: $listTxt"
-    } else {
-        Ui-Warn "Không thấy loa trên $Sub.0/24."
-    }
-}
-
-function Select-TargetSpeaker {
-    $script:TARGET_IP = ""
-    Scan-SpeakerIp
-    $ipsFile = Join-Path $script:scan_tmp "ips.txt"
-    if ($script:TOTAL_FOUND -gt 0) {
-        $pick = Read-R1Input "Chọn số thứ tự loa (1-$($script:TOTAL_FOUND)) hoặc IP [1]: " "1"
-        $ips = Get-Content $ipsFile
-        if ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $script:TOTAL_FOUND) {
-            $script:TARGET_IP = $ips[[int]$pick - 1].Trim()
-        } elseif ($pick -match '^\d{1,3}(\.\d{1,3}){3}$') {
-            $script:TARGET_IP = $pick
-        } else {
-            $script:TARGET_IP = $ips[0].Trim()
-        }
-    } else {
-        $script:TARGET_IP = Read-R1Input "Không tìm thấy loa tự động. Nhập IP thủ công (Enter để quay lại): " ""
-    }
-    if (Test-Path $script:scan_tmp) { Remove-Item $script:scan_tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    $script:TARGET_IP = $script:TARGET_IP.Trim()
-}
-
-# ---------------- 5. APK (Local -> Cache -> GitHub) ----------------
-function Find-LocalApk {
-    $cwd = (Get-Location).Path
-    $cands = @()
-    if ($env:R1_BAT_DIR) { $cands += (Join-Path $env:R1_BAT_DIR $APK_NAME) }
-    $cands += (Join-Path $SCRIPT_DIR $APK_NAME)
-    $cands += (Join-Path $cwd $APK_NAME)
-    foreach ($c in $cands) {
-        if ($c -and (Test-Path $c) -and ((Get-Item $c).Length -gt 0)) { return $c }
-    }
-    return $null
-}
-
-function Ensure-Apk {
-    param([int]$ForceFresh = 0)
-    Ensure-Dir $CACHE_DIR
-    $cacheFile = Join-Path $CACHE_DIR $APK_NAME
-
-    $localApk = Find-LocalApk
-    if ($localApk) {
-        if ($localApk -ne $cacheFile) { Copy-Item $localApk $cacheFile -Force }
-        Ui-Ok "Dùng APK local: $localApk"
+    if ($script:IsDryRun) { return $true }
+    if (-not [string]::IsNullOrEmpty($script:AdbExe) -and (Test-Path $script:AdbExe)) {
         return $true
     }
-    if ($ForceFresh -ne 1 -and (Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -ge 1000000)) {
-        Ui-Ok "Dùng APK cache: $cacheFile"
+    $found = Find-AdbExe
+    if (-not [string]::IsNullOrEmpty($found)) {
+        $script:AdbExe = $found
+        $dir = Split-Path $found -Parent
+        if ($env:Path -notlike "*$dir*") { $env:Path = "$dir;$env:Path" }
         return $true
     }
-    if ($R1_DRYRUN -eq "1") { return $true }
 
-    $url = "$($BASE_URL.TrimEnd('/'))/$APK_NAME"
-    $ts = [int][double]::Parse((Get-Date -UFormat %s))
-    Ui-Guide "Không có local, tải $APK_NAME từ $url"
+    Write-UiGuide "Không tìm thấy adb.exe, đang tự động tải Platform-Tools từ Google..."
+    $dest = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+    $zip = Join-Path $env:TEMP "platform-tools.zip"
     try {
-        Invoke-WebRequest -Uri "$url?t=$ts" -OutFile "$cacheFile.tmp" -UseBasicParsing -TimeoutSec 120
-        Move-Item "$cacheFile.tmp" $cacheFile -Force
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $zip -ErrorAction Stop
+        Expand-Archive -Path $zip -DestinationPath $dest -Force -ErrorAction Stop
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
     } catch {
-        Remove-Item "$cacheFile.tmp" -Force -ErrorAction SilentlyContinue
+        Write-UiErr "Không thể tải/giải nén Platform-Tools: $($_.Exception.Message)"
+        return $false
     }
-    if ((Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -ge 1000000)) { return $true }
+
+    $found = Find-AdbExe
+    if (-not [string]::IsNullOrEmpty($found)) {
+        $script:AdbExe = $found
+        $dir = Split-Path $found -Parent
+        if ($env:Path -notlike "*$dir*") { $env:Path = "$dir;$env:Path" }
+        Write-UiOk "Đã cài ADB tại $found"
+        return $true
+    }
+    Write-UiErr "Không tìm thấy adb.exe sau khi giải nén."
     return $false
 }
 
-function Robust-AdbConnect {
-    param([string]$Serial, [string]$Tip)
-    if ($R1_DRYRUN -eq "1") { return $true }
-    & adb start-server 2>$null | Out-Null
-    if (Test-R1TcpPort $Tip 5555 1) {
-        & adb disconnect $Serial 2>$null | Out-Null
-        & adb connect $Serial 2>$null | Out-Null
-        Start-Sleep -Seconds 1
-        $st = ((& adb -s $Serial get-state 2>$null) -join "").Trim()
+function Invoke-Adb {
+    param(
+        [string]$Arguments,
+        [int]$TimeoutSec = 10
+    )
+    if ($script:IsDryRun) {
+        return [pscustomobject]@{ ExitCode = 0; StdOut = ""; StdErr = ""; TimedOut = $false }
+    }
+    if ([string]::IsNullOrEmpty($script:AdbExe)) {
+        if (-not (Ensure-Adb)) {
+            return [pscustomobject]@{ ExitCode = -1; StdOut = ""; StdErr = "No adb"; TimedOut = $false }
+        }
+    }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $script:AdbExe
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    try {
+        [void]$proc.Start()
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $finished = $proc.WaitForExit($TimeoutSec * 1000)
+        if (-not $finished) {
+            try { $proc.Kill() } catch {}
+            return [pscustomobject]@{ ExitCode = -2; StdOut = ""; StdErr = "ADB_TIMEOUT"; TimedOut = $true }
+        }
+        $proc.WaitForExit()
+        return [pscustomobject]@{
+            ExitCode = $proc.ExitCode
+            StdOut   = ($outTask.Result -replace "`r", "")
+            StdErr   = ($errTask.Result -replace "`r", "")
+            TimedOut = $false
+        }
+    } catch {
+        return [pscustomobject]@{ ExitCode = -1; StdOut = ""; StdErr = $_.Exception.Message; TimedOut = $false }
+    } finally {
+        $proc.Dispose()
+    }
+}
+
+# ------------------------------------------------------------------------------
+# 2. ĐÁNH THỨC ADB (WS :8080) & REBOOT AN TOÀN
+# ------------------------------------------------------------------------------
+function Invoke-ReviveSpeaker {
+    param([string]$TargetIp)
+    if ([string]::IsNullOrWhiteSpace($TargetIp) -or $script:IsDryRun) { return }
+    $client = $null
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect($TargetIp, 8080, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne(1200, $false)) { return }
+        $client.EndConnect($iar)
+        $client.ReceiveTimeout = 1200
+        $client.SendTimeout = 1200
+        $stream = $client.GetStream()
+        $keyBytes = New-Object byte[] 16
+        [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($keyBytes)
+        $key = [Convert]::ToBase64String($keyBytes)
+        $req = "GET / HTTP/1.1`r`nHost: ${TargetIp}:8080`r`nUpgrade: websocket`r`nConnection: Upgrade`r`nSec-WebSocket-Key: $key`r`nSec-WebSocket-Version: 13`r`n`r`n"
+        $reqBytes = [System.Text.Encoding]::ASCII.GetBytes($req)
+        $stream.Write($reqBytes, 0, $reqBytes.Length)
+        $buf = New-Object byte[] 1024
+        $read = $stream.Read($buf, 0, $buf.Length)
+        $resp = [System.Text.Encoding]::ASCII.GetString($buf, 0, $read)
+        if ($resp -match "101") {
+            $payload = [System.Text.Encoding]::UTF8.GetBytes('{"type":"shell","type_id":"myshell","shell":"setprop service.adb.tcp.port 5555; stop adbd; start adbd"}')
+            $mask = New-Object byte[] 4
+            [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($mask)
+            $frame = New-Object byte[] (6 + $payload.Length)
+            $frame[0] = 0x81
+            $frame[1] = [byte](0x80 -bor $payload.Length)
+            [Array]::Copy($mask, 0, $frame, 2, 4)
+            for ($i = 0; $i -lt $payload.Length; $i++) {
+                $frame[6 + $i] = [byte]($payload[$i] -bxor $mask[$i % 4])
+            }
+            $stream.Write($frame, 0, $frame.Length)
+            Start-Sleep -Milliseconds 250
+        }
+    } catch {}
+    finally {
+        if ($null -ne $client) {
+            try { $client.Close() } catch {}
+            try { $client.Dispose() } catch {}
+        }
+    }
+}
+
+function Invoke-SafeAdbReboot {
+    param([string]$Serial)
+    if ([string]::IsNullOrWhiteSpace($Serial) -or $script:IsDryRun) { return }
+    [void](Invoke-Adb -Arguments "-s `"$Serial`" reboot" -TimeoutSec 3)
+    Start-Sleep -Milliseconds 500
+    [void](Invoke-Adb -Arguments "disconnect `"$Serial`"" -TimeoutSec 2)
+}
+
+function Invoke-RobustAdbConnect {
+    param([string]$Serial, [string]$TargetIp)
+    if ($script:IsDryRun) { return $true }
+    [void](Invoke-Adb -Arguments "start-server" -TimeoutSec 6)
+
+    if (Test-R1TcpPort -HostIp $TargetIp -Port 5555 -TimeoutMs 1200) {
+        [void](Invoke-Adb -Arguments "disconnect `"$Serial`"" -TimeoutSec 3)
+        [void](Invoke-Adb -Arguments "connect `"$Serial`"" -TimeoutSec 5)
+        Start-Sleep -Milliseconds 800
+        $st = (Invoke-Adb -Arguments "-s `"$Serial`" get-state" -TimeoutSec 4).StdOut.Trim()
         if ($st -eq "device") { return $true }
     }
-    Revive-Speaker $Tip | Out-Null
+
+    Invoke-ReviveSpeaker -TargetIp $TargetIp
     Start-Sleep -Seconds 2
-    for ($try = 1; $try -le 8; $try++) {
-        if (Test-R1TcpPort $Tip 5555 1) {
-            & adb disconnect $Serial 2>$null | Out-Null
-            & adb connect $Serial 2>$null | Out-Null
-            Start-Sleep -Seconds 1
-            $st = ((& adb -s $Serial get-state 2>$null) -join "").Trim()
+    for ($i = 1; $i -le 8; $i++) {
+        if (Test-R1TcpPort -HostIp $TargetIp -Port 5555 -TimeoutMs 1000) {
+            [void](Invoke-Adb -Arguments "disconnect `"$Serial`"" -TimeoutSec 3)
+            [void](Invoke-Adb -Arguments "connect `"$Serial`"" -TimeoutSec 5)
+            Start-Sleep -Milliseconds 800
+            $st = (Invoke-Adb -Arguments "-s `"$Serial`" get-state" -TimeoutSec 4).StdOut.Trim()
             if ($st -eq "device") { return $true }
         }
         Start-Sleep -Seconds 1
@@ -498,136 +323,648 @@ function Robust-AdbConnect {
     return $false
 }
 
+# ------------------------------------------------------------------------------
+# 3. CẤU HÌNH WIFI (8081 / 8989 / 8089)
+# ------------------------------------------------------------------------------
+function Send-WifiConfig {
+    param([string]$TargetIp, [string]$Ssid, [string]$Password, [string]$Secure = "WPA")
+    if ($script:IsDryRun) { return $true }
+
+    $payloadObj = @{
+        ssid     = $Ssid
+        secure   = $Secure
+        password = $Password
+        mac      = ""
+    }
+    $payload = $payloadObj | ConvertTo-Json -Compress
+    $ports = @()
+    if (Test-R1TcpPort -HostIp $TargetIp -Port 8081 -TimeoutMs 1500) { $ports += 8081 }
+    if (Test-R1TcpPort -HostIp $TargetIp -Port 8989 -TimeoutMs 1500) { $ports += 8989 }
+    if (Test-R1TcpPort -HostIp $TargetIp -Port 8089 -TimeoutMs 1500) { $ports += 8089 }
+    if ($ports.Count -eq 0) { $ports = @(8081, 8989, 8089) }
+
+    foreach ($p in $ports) {
+        try {
+            $resp = Invoke-RestMethod -Uri "http://${TargetIp}:${p}/api/configwifi" -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 6 -ErrorAction Stop
+            if ($resp -and ($resp.success -eq $true -or "$resp" -match 'success.*true')) {
+                return $true
+            }
+        } catch {}
+    }
+    return $false
+}
+
+function Invoke-WifiConfig {
+    param([int]$Mode = 0)
+    # Mode: 0 = Menu [1], 1 = Sau cài APK qua AP, 2 = Sau reboot kích hoạt OTA (không hỏi reboot ngang)
+    if ($Mode -eq 0) {
+        [void](Read-R1Input "Nhấn Enter khi đã kết nối WiFi 'Phicomm_R1_xxxx': " "")
+    }
+
+    if ($script:AssumeYes -or $script:IsDryRun) {
+        $ssid = "MyWiFi"
+        $pass = "12345678"
+        $secure = "WPA"
+    } else {
+        $useSaved = $false
+        if ($Mode -eq 2 -and -not [string]::IsNullOrEmpty($script:OtaWifiSsid)) {
+            $reuse = Read-R1Input "Dùng lại WiFi '$($script:OtaWifiSsid)'? [Y/n]: " "y"
+            if ($reuse.ToLower() -notin @("n", "no")) { $useSaved = $true }
+        }
+        if ($useSaved) {
+            $ssid = $script:OtaWifiSsid
+            $pass = $script:OtaWifiPass
+            $secure = $script:OtaWifiSecure
+        } else {
+            $ssid = ""
+            while ([string]::IsNullOrWhiteSpace($ssid)) {
+                $ssid = Read-R1Input "Tên WiFi nhà (SSID, 2.4GHz): " ""
+            }
+            $pass = Read-R1Input "Mật khẩu WiFi (Enter nếu không có): " ""
+            $secure = if ([string]::IsNullOrEmpty($pass)) { "INSECURE" } else { "WPA" }
+            if ($Mode -eq 2) {
+                $script:OtaWifiSsid = $ssid
+                $script:OtaWifiPass = $pass
+                $script:OtaWifiSecure = $secure
+            }
+        }
+    }
+
+    Clear-RunScreen
+    Write-UiGuide "Giữ loa bật AP 192.168.43.1 trong lúc gửi WiFi."
+    Set-R1Progress 20 "Kiểm tra API 192.168.43.1"
+    $apOpen = (Test-R1TcpPort "192.168.43.1" 8081 1500) -or (Test-R1TcpPort "192.168.43.1" 8989 1500) -or (Test-R1TcpPort "192.168.43.1" 8089 1500)
+    if (-not $apOpen -and -not $script:IsDryRun -and -not $script:AssumeYes) {
+        $cont = Read-R1Input "Chưa thấy cổng 8081/8989, vẫn gửi? [Y/n]: " "y"
+        if ($cont.ToLower() -in @("n", "no")) {
+            Write-UiWarn "Đã hủy cấu hình WiFi."
+            return $false
+        }
+    }
+
+    Set-R1Progress 65 "Gửi cấu hình WiFi -> $ssid"
+    [void](Send-WifiConfig -TargetIp "192.168.43.1" -Ssid $ssid -Password $pass -Secure $secure)
+    Set-R1Progress 100 "Hoàn tất"
+    Write-UiOk "Đã gửi WiFi '$ssid' tới loa."
+
+    if ($Mode -eq 2 -or $script:AssumeYes -or $script:IsDryRun) {
+        return $true
+    }
+
+    $scanNow = Read-R1Input "Dò IP loa ngay? [y/N]: " "n"
+    if ($scanNow.ToLower() -in @("y", "yes")) {
+        for ($sec = 10; $sec -ge 1; $sec--) {
+            Set-R1Progress (50 + (10 - $sec) * 4) "Chờ loa nhận IP (${sec}s)"
+            Start-Sleep -Seconds 1
+        }
+        $foundIp = ""
+        if ((Ensure-Adb) -and (Test-R1TcpPort "192.168.43.1" 5555 1000)) {
+            [void](Invoke-Adb -Arguments "connect 192.168.43.1:5555" -TimeoutSec 4)
+            $apDhcp = (Invoke-Adb -Arguments "-s 192.168.43.1:5555 shell getprop dhcp.wlan0.ipaddress" -TimeoutSec 4).StdOut.Trim()
+            [void](Invoke-Adb -Arguments "disconnect 192.168.43.1:5555" -TimeoutSec 3)
+            if ($apDhcp -match '^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$' -and $apDhcp -ne "192.168.43.1") {
+                $foundIp = $apDhcp
+            }
+        }
+        Complete-R1Progress
+        if (-not [string]::IsNullOrEmpty($foundIp)) {
+            Write-UiOk "IP mới của loa: $foundIp"
+            $rb = Read-R1Input "Khởi động lại loa ($foundIp)? [Y/n]: " "y"
+            if ($rb.ToLower() -notin @("n", "no")) {
+                Invoke-SafeAdbReboot -Serial "192.168.43.1:5555"
+            }
+        } else {
+            Write-UiWarn "Chưa lấy được IP qua AP; chuyển về WiFi nhà rồi dùng [4] quét LAN."
+        }
+    }
+    return $true
+}
+
+# ------------------------------------------------------------------------------
+# 4. DÒ MẠNG & QUÉT IP HIỂN THỊ THÔNG TIN LOA
+# ------------------------------------------------------------------------------
+function Detect-Subnet {
+    try {
+        $s = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
+        $s.Connect("8.8.8.8", 80)
+        $ip = $s.LocalEndPoint.Address.ToString()
+        $s.Close()
+        $parts = $ip.Split('.')
+        if ($parts.Length -eq 4 -and $parts[0] -notin @("127", "0", "169")) {
+            return "$($parts[0]).$($parts[1]).$($parts[2])"
+        }
+    } catch {}
+    return "192.168.1"
+}
+
+function Probe-SpeakerInfo {
+    param([string]$TargetIp, [bool]$Has5555, [bool]$Has8081, [string]$PortsText, [int]$Index)
+    $spName = ""
+    $spRom = ""
+    $spOs = ""
+    $spAppVer = ""
+    $spMac = ""
+    $spUptime = ""
+    $spRam = ""
+    $spTemp = ""
+
+    # Nguồn 1: WebUI :8081/api/system (nhanh, không chiếm ADB)
+    if ($Has8081) {
+        try {
+            $d = Invoke-RestMethod -Uri "http://${TargetIp}:8081/api/system" -Method Get -TimeoutSec 3 -ErrorAction Stop
+            if ($d) {
+                if ($d.deviceName) { $spName = "$($d.deviceName)".Trim() }
+                if ($d.romBuild)   { $spRom = "$($d.romBuild)".Trim() }
+                if ($d.osVersion)  { $spOs = "$($d.osVersion)".Trim() }
+                if ($d.appVersion) { $spAppVer = "$($d.appVersion)".Trim() }
+                if ($d.deviceId)   { $spMac = "$($d.deviceId)".Trim() }
+                if ($d.uptime)     { $spUptime = "$($d.uptime)".Trim() }
+                if ($d.ramFree)    { $spRam = "$($d.ramFree)".Trim() }
+                if ($d.cpuTemp)    { $spTemp = "$($d.cpuTemp)".Trim() }
+            }
+        } catch {}
+    }
+
+    # Nguồn 2: ADB gộp 1 lệnh nếu còn thiếu thông tin
+    if ($Has5555 -and -not $script:IsDryRun -and (Ensure-Adb)) {
+        if (-not $spRom -or -not $spName -or -not $spAppVer -or -not $spMac) {
+            $ser = "${TargetIp}:5555"
+            [void](Invoke-Adb -Arguments "connect `"$ser`"" -TimeoutSec 3)
+            $cmd = 'echo "M=$(getprop ro.product.model)"; echo "R=$(getprop ro.build.version.incremental)"; echo "O=$(getprop ro.build.version.release)"; echo "A=$(cat /sys/class/net/wlan0/address 2>/dev/null)"; echo "V=$(dumpsys package com.vdt.r1ai 2>/dev/null | grep versionName | head -n 1)"'
+            $res = Invoke-Adb -Arguments "-s `"$ser`" shell '$cmd'" -TimeoutSec 5
+            [void](Invoke-Adb -Arguments "disconnect `"$ser`"" -TimeoutSec 2)
+            foreach ($line in ($res.StdOut -split "`n")) {
+                $l = $line.Trim()
+                if ($l.StartsWith("M=") -and -not $spName) { $spName = $l.Substring(2).Trim() }
+                elseif ($l.StartsWith("R=") -and -not $spRom) { $spRom = $l.Substring(2).Trim() }
+                elseif ($l.StartsWith("O=") -and -not $spOs) { $spOs = $l.Substring(2).Trim() }
+                elseif ($l.StartsWith("A=") -and -not $spMac) { $spMac = $l.Substring(2).Trim() }
+                elseif ($l.StartsWith("V=") -and -not $spAppVer -and $l -match 'versionName=([^\s]+)') {
+                    $spAppVer = $Matches[1].Trim()
+                }
+            }
+        }
+    }
+
+    if (-not $spName) { $spName = "Phicomm R1" }
+    Write-Host ("[{0}] {1}  ({2})" -f $Index, $TargetIp, $spName) -ForegroundColor Green
+    if ($spRom) {
+        $romNote = if ($spRom -ne "3448") { " (Nên lên 3448)" } else { "" }
+        if ($spOs) {
+            Write-Host "    ROM     : $spRom (Android $spOs)$romNote"
+        } else {
+            Write-Host "    ROM     : $spRom$romNote"
+        }
+    }
+    if ($spAppVer) {
+        $cleanVer = $spAppVer.TrimStart('v', 'V')
+        if ($Has8081) {
+            Write-Host "    R1-AI   : v$cleanVer (WebUI :8081 ONLINE)"
+        } else {
+            Write-Host "    R1-AI   : v$cleanVer (WebUI tắt)"
+        }
+    } elseif ($Has8081) {
+        Write-Host "    R1-AI   : WebUI :8081 ONLINE"
+    } else {
+        Write-Host "    R1-AI   : Chưa cài / WebUI tắt"
+    }
+    if ($spMac) { Write-Host "    MAC     : $spMac" }
+    $sysParts = @()
+    if ($spUptime) { $sysParts += "Uptime $spUptime" }
+    if ($spRam)    { $sysParts += "RAM $spRam" }
+    if ($spTemp -and $spTemp -ne "N/A") { $sysParts += $spTemp }
+    if ($sysParts.Count -gt 0) { Write-Host ("    Hệ thống: " + ($sysParts -join " | ")) }
+    if ($PortsText) { Write-Host "    Cổng mở : $PortsText" }
+}
+
+function Scan-SpeakerIp {
+    param([string]$Subnet = "")
+    if ([string]::IsNullOrWhiteSpace($Subnet)) { $Subnet = Detect-Subnet }
+    $script:FoundSpeakers = @()
+
+    Clear-RunScreen
+    Write-UiGuide "Cùng mạng ${Subnet}.0/24; chờ quét IP & đọc thông tin loa."
+    Set-R1Progress 30 "Quét LAN ${Subnet}.0/24"
+
+    $candidates = @()
+    $ports = @(5555, 8081, 8080)
+    $batchSize = 64
+
+    for ($start = 1; $start -le 254; $start += $batchSize) {
+        $end = [math]::Min(254, $start + $batchSize - 1)
+        $handles = @()
+        for ($i = $start; $i -le $end; $i++) {
+            $ipAddr = "$Subnet.$i"
+            foreach ($p in $ports) {
+                $c = New-Object System.Net.Sockets.TcpClient
+                try {
+                    $iar = $c.BeginConnect($ipAddr, $p, $null, $null)
+                    $handles += [pscustomobject]@{ Ip = $ipAddr; Port = $p; Client = $c; Iar = $iar }
+                } catch {
+                    try { $c.Close() } catch {}
+                }
+            }
+        }
+        $deadline = [DateTime]::UtcNow.AddMilliseconds(550)
+        $openMap = @{}
+        foreach ($h in $handles) {
+            $remain = [int][math]::Max(0, ($deadline - [DateTime]::UtcNow).TotalMilliseconds)
+            try {
+                if ($h.Iar.AsyncWaitHandle.WaitOne($remain, $false) -and $h.Client.Connected) {
+                    if (-not $openMap.ContainsKey($h.Ip)) { $openMap[$h.Ip] = @() }
+                    $openMap[$h.Ip] += $h.Port
+                }
+            } catch {}
+            finally {
+                try { $h.Client.Close() } catch {}
+                try { $h.Client.Dispose() } catch {}
+            }
+        }
+        foreach ($k in $openMap.Keys) {
+            $candidates += [pscustomobject]@{ Ip = $k; Ports = $openMap[$k] }
+        }
+        $pct = [int](30 + ($end / 254.0) * 45)
+        Set-R1Progress $pct "Quét LAN ${Subnet}.0/24"
+    }
+
+    Set-R1Progress 80 "Xác thực ADB & đọc thông tin loa"
+    $speakers = @()
+    foreach ($cand in ($candidates | Sort-Object { [int]($_.Ip.Split('.')[3]) })) {
+        $has5555 = $cand.Ports -contains 5555
+        $has8081 = $cand.Ports -contains 8081
+        $has8080 = $cand.Ports -contains 8080
+        if (-not $has5555 -and $has8080) {
+            Invoke-ReviveSpeaker -TargetIp $cand.Ip
+            Start-Sleep -Seconds 1
+            if (Test-R1TcpPort -HostIp $cand.Ip -Port 5555 -TimeoutMs 1000) {
+                $has5555 = $true
+            }
+        }
+        if ($has5555) {
+            $pList = @()
+            if ($has5555) { $pList += "ADB:5555" }
+            if ($has8081) { $pList += "WebUI:8081" }
+            if ($has8080) { $pList += "Shell:8080" }
+            $speakers += [pscustomobject]@{
+                Ip        = $cand.Ip
+                Has5555   = $has5555
+                Has8081   = $has8081
+                PortsText = ($pList -join " ")
+            }
+        }
+    }
+
+    Complete-R1Progress
+    $script:FoundSpeakers = $speakers
+    if ($speakers.Count -gt 0) {
+        Write-UiOk "Tìm thấy $($speakers.Count) loa Phicomm R1 trên ${Subnet}.0/24:"
+        Write-Host "---------------------------------------------" -ForegroundColor Cyan
+        $idx = 1
+        foreach ($sp in $speakers) {
+            Probe-SpeakerInfo -TargetIp $sp.Ip -Has5555 $sp.Has5555 -Has8081 $sp.Has8081 -PortsText $sp.PortsText -Index $idx
+            $idx++
+        }
+        Write-Host "---------------------------------------------" -ForegroundColor Cyan
+    } else {
+        Write-UiWarn "Không thấy loa trên ${Subnet}.0/24."
+    }
+}
+
+function Select-TargetSpeaker {
+    Scan-SpeakerIp
+    $count = $script:FoundSpeakers.Count
+    if ($count -gt 0) {
+        $pick = Read-R1Input "Nhập STT loa (1-$count) hoặc IP (Enter để về menu): " ""
+        if ([string]::IsNullOrWhiteSpace($pick)) {
+            $script:SkipMenuPause = $true
+            return ""
+        }
+        $num = 0
+        if ([int]::TryParse($pick, [ref]$num) -and $num -ge 1 -and $num -le $count) {
+            return $script:FoundSpeakers[$num - 1].Ip
+        }
+        if ($pick -match '^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$') {
+            return $pick
+        }
+        Write-UiWarn "STT/IP không hợp lệ, quay lại menu."
+        $script:SkipMenuPause = $true
+        return ""
+    } else {
+        $manual = Read-R1Input "Không tìm thấy loa tự động. Nhập IP thủ công (Enter để quay lại): " ""
+        if ([string]::IsNullOrWhiteSpace($manual)) {
+            $script:SkipMenuPause = $true
+            return ""
+        }
+        return $manual.Trim()
+    }
+}
+
+# ------------------------------------------------------------------------------
+# 5. APK (LOCAL SEMVER -> VERSION.JSON -> APP-RELEASE.APK)
+# ------------------------------------------------------------------------------
+function Get-SemverKey {
+    param([string]$FileName)
+    $base = [System.IO.Path]::GetFileName($FileName)
+    if ($base -match '^r1-ai-v2-(\d+)\.(\d+)\.(\d+)\.apk$') {
+        return ([long]$Matches[1] * 1000000L) + ([long]$Matches[2] * 1000L) + [long]$Matches[3]
+    }
+    return 0L
+}
+
+function Find-LocalApk {
+    $dirs = @($script:ScriptDir, (Get-Location).Path) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+    $bestPath = ""
+    $bestKey = 0L
+
+    foreach ($d in $dirs) {
+        Get-ChildItem -Path $d -Filter "r1-ai-v2-*.apk" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.Length -ge 1000000) {
+                $k = Get-SemverKey -FileName $_.Name
+                if ($k -gt $bestKey) {
+                    $bestKey = $k
+                    $bestPath = $_.FullName
+                }
+            }
+        }
+    }
+    if ($bestPath) { return $bestPath }
+
+    foreach ($d in $dirs) {
+        $fallback = Join-Path $d "app-release.apk"
+        if ((Test-Path $fallback) -and ((Get-Item $fallback).Length -ge 1000000)) {
+            return $fallback
+        }
+    }
+    return ""
+}
+
+function Fetch-LatestApkMeta {
+    $script:ApkName = "app-release.apk"
+    $script:ApkUrl = "$($script:BaseUrl)/app-release.apk"
+    $script:ApkVersion = ""
+    $script:ApkSha256 = ""
+    if ($script:IsDryRun) { return }
+
+    try {
+        $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $meta = Invoke-RestMethod -Uri "$($script:BaseUrl)/version.json?t=$ts" -Method Get -TimeoutSec 10 -ErrorAction Stop
+        if ($meta -and $meta.url -and "$($meta.url)" -match '^https?://.*\.apk$') {
+            $script:ApkUrl = "$($meta.url)".Trim()
+            $script:ApkName = [System.IO.Path]::GetFileName(([uri]$script:ApkUrl).AbsolutePath)
+            if ($meta.versionName) { $script:ApkVersion = "$($meta.versionName)".Trim() }
+            if ($meta.sha256) { $script:ApkSha256 = "$($meta.sha256)".Trim().ToLowerInvariant() }
+        }
+    } catch {}
+}
+
+function Test-ApkSha256 {
+    param([string]$FilePath, [string]$Expected)
+    if ([string]::IsNullOrWhiteSpace($Expected)) { return $true }
+    try {
+        $actual = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        return ($actual -eq $Expected.ToLowerInvariant())
+    } catch {
+        return $false
+    }
+}
+
+function Ensure-Apk {
+    param([bool]$ForceFresh = $false)
+    New-Item -ItemType Directory -Force -Path $script:CacheDir | Out-Null
+
+    $localApk = Find-LocalApk
+    if (-not [string]::IsNullOrEmpty($localApk)) {
+        $script:ApkName = [System.IO.Path]::GetFileName($localApk)
+        $cacheFile = Join-Path $script:CacheDir $script:ApkName
+        if ($localApk -ne $cacheFile) {
+            Copy-Item -Path $localApk -Destination $cacheFile -Force
+        }
+        Write-UiOk "Dùng APK local mới nhất: $($script:ApkName) ($localApk)"
+        return $true
+    }
+
+    Fetch-LatestApkMeta
+    $cacheFile = Join-Path $script:CacheDir $script:ApkName
+    $verLabel = if ($script:ApkVersion) { " (v$($script:ApkVersion))" } else { "" }
+
+    if (-not $ForceFresh -and (Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -ge 1000000)) {
+        if (Test-ApkSha256 -FilePath $cacheFile -Expected $script:ApkSha256) {
+            Write-UiOk "Dùng APK cache: $($script:ApkName)$verLabel"
+            return $true
+        }
+    }
+
+    if ($script:IsDryRun) { return $true }
+
+    $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $tmpFile = "$cacheFile.tmp"
+    Write-UiGuide "Không có local, tải $($script:ApkName)$verLabel từ $($script:ApkUrl)"
+    try {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$($script:ApkUrl)?t=$ts" -OutFile $tmpFile -ErrorAction Stop
+        if ((Test-Path $tmpFile) -and ((Get-Item $tmpFile).Length -ge 1000000) -and (Test-ApkSha256 -FilePath $tmpFile -Expected $script:ApkSha256)) {
+            Move-Item -Path $tmpFile -Destination $cacheFile -Force
+            return $true
+        }
+    } catch {}
+    Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
+
+    if ($script:ApkName -ne "app-release.apk") {
+        Write-UiWarn "Tải $($script:ApkName) lỗi, chuyển fallback sang app-release.apk..."
+        $script:ApkName = "app-release.apk"
+        $script:ApkUrl = "$($script:BaseUrl)/app-release.apk"
+        $script:ApkSha256 = ""
+        $cacheFile = Join-Path $script:CacheDir $script:ApkName
+        $tmpFile = "$cacheFile.tmp"
+        try {
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$($script:ApkUrl)?t=$ts" -OutFile $tmpFile -ErrorAction Stop
+            if ((Test-Path $tmpFile) -and ((Get-Item $tmpFile).Length -ge 1000000)) {
+                Move-Item -Path $tmpFile -Destination $cacheFile -Force
+                return $true
+            }
+        } catch {}
+        Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
+    }
+    return $false
+}
+
+# ------------------------------------------------------------------------------
+# 6. CÀI ĐẶT APK (LAN / AP)
+# ------------------------------------------------------------------------------
 function Wait-DetachedPmInstall {
+    param([string]$Serial)
     $installOut = ""
     $elapsed = 0
     while ($elapsed -lt 45) {
         Start-Sleep -Seconds 5
         $elapsed += 5
-        $logOut = ((& adb -s $SERIAL shell "cat $REMOTE_LOG" 2>&1) -join "`n") -replace "`r",""
-        if ($logOut -match "error: closed|device .* not found|offline") {
-            & adb disconnect $SERIAL 2>$null | Out-Null
-            & adb connect $SERIAL 2>$null | Out-Null
-            & adb -s $SERIAL wait-for-device 2>$null | Out-Null
-            $logOut = ((& adb -s $SERIAL shell "cat $REMOTE_LOG" 2>&1) -join "`n") -replace "`r",""
+        $res = Invoke-Adb -Arguments "-s `"$Serial`" shell `"cat $($script:RemoteLog)`"" -TimeoutSec 8
+        $logOut = "$($res.StdOut)`n$($res.StdErr)"
+        if ($logOut -match 'error: closed|not found|offline') {
+            [void](Invoke-Adb -Arguments "disconnect `"$Serial`"" -TimeoutSec 3)
+            [void](Invoke-Adb -Arguments "connect `"$Serial`"" -TimeoutSec 5)
+            Start-Sleep -Seconds 1
+            $res = Invoke-Adb -Arguments "-s `"$Serial`" shell `"cat $($script:RemoteLog)`"" -TimeoutSec 8
+            $logOut = "$($res.StdOut)"
         }
         $installOut = $logOut.Trim()
-        if ($installOut -match "Success|Failure") { break }
+        if ($installOut -match 'Success|Failure') { break }
     }
     return $installOut
 }
 
-function Activate-MainAndWebUI {
-    param([string]$Tip)
-    & adb -s $SERIAL shell "rm -f $REMOTE_APK $REMOTE_LOG 2>/dev/null" 2>$null | Out-Null
-    & adb -s $SERIAL shell "monkey -p $PKG_NAME -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; am force-stop $PKG_NAME; am start -n $PKG_NAME/.MainActivity" 2>$null | Out-Null
-    $webuiReady = $false
-    for ($k = 1; $k -le 8; $k++) {
+function Enable-MainAndWebUi {
+    param([string]$Serial, [string]$TargetIp)
+    [void](Invoke-Adb -Arguments "-s `"$Serial`" shell `"rm -f $($script:RemoteApk) $($script:RemoteLog) 2>/dev/null`"" -TimeoutSec 6)
+    [void](Invoke-Adb -Arguments "-s `"$Serial`" shell `"am force-stop $($script:PkgName); am start -n $($script:PkgName)/.MainActivity`"" -TimeoutSec 8)
+    for ($i = 1; $i -le 8; $i++) {
         Start-Sleep -Seconds 2
-        if (Test-R1TcpPort $Tip 8081 1) { $webuiReady = $true; break }
-        $st = ((& adb -s $SERIAL get-state 2>$null) -join "").Trim()
-        if ($st -ne "device") { & adb connect $SERIAL 2>$null | Out-Null; Start-Sleep -Seconds 1 }
-        & adb -s $SERIAL shell "am start -n $PKG_NAME/.MainActivity" 2>$null | Out-Null
+        if (Test-R1TcpPort -HostIp $TargetIp -Port 8081 -TimeoutMs 1000) {
+            return $true
+        }
+        $st = (Invoke-Adb -Arguments "-s `"$Serial`" get-state" -TimeoutSec 4).StdOut.Trim()
+        if ($st -ne "device") {
+            [void](Invoke-Adb -Arguments "connect `"$Serial`"" -TimeoutSec 4)
+            Start-Sleep -Seconds 1
+        }
+        [void](Invoke-Adb -Arguments "-s `"$Serial`" shell `"am start -n $($script:PkgName)/.MainActivity`"" -TimeoutSec 6)
     }
-    return $webuiReady
+    return $false
 }
 
-# ---------------- 6. Install APK ----------------
-function Do-ExecuteInstall {
-    param([string]$TargetIpRaw, [int]$CleanMode = 1)
-    $targetIp = ($TargetIpRaw -replace '\s','') -replace ':5555$',''
-    $script:SERIAL = "${targetIp}:5555"
+function Invoke-ExecuteInstall {
+    param([string]$TargetIp, [int]$CleanMode = 1)
+    $cleanIp = ($TargetIp.Trim() -replace ':5555$', '')
+    $serial = "${cleanIp}:5555"
 
     Clear-RunScreen
-    Ui-Guide "Không rút nguồn loa khi đang cài $PKG_NAME."
+    Write-UiGuide "Không rút nguồn loa khi đang cài $($script:PkgName)."
     if (-not (Ensure-Adb)) { return $false }
 
-    Set-R1Progress 15 "Chuẩn bị $APK_NAME"
-    if (-not (Ensure-Apk 0)) { Ui-Err "Không tìm thấy/tải được $APK_NAME."; return $false }
+    Set-R1Progress 15 "Tìm & chuẩn bị APK mới nhất"
+    if (-not (Ensure-Apk -ForceFresh $false)) {
+        Write-UiErr "Không tìm thấy/tải được $($script:ApkName)."
+        return $false
+    }
 
-    Set-R1Progress 30 "Kết nối ADB $($script:SERIAL)"
-    if (-not (Robust-AdbConnect $script:SERIAL $targetIp)) { Ui-Err "Không kết nối được ADB tới $($script:SERIAL)."; return $false }
+    Set-R1Progress 30 "Kết nối ADB $serial"
+    if (-not (Invoke-RobustAdbConnect -Serial $serial -TargetIp $cleanIp)) {
+        Write-UiErr "Không kết nối được ADB tới $serial."
+        return $false
+    }
 
     $webuiMsg = "DRY-RUN"
-    if ($R1_DRYRUN -ne "1") {
+    if (-not $script:IsDryRun) {
         Set-R1Progress 45 "Cấp quyền hệ thống"
-        & adb -s $script:SERIAL shell settings put secure install_non_market_apps 1 2>$null | Out-Null
+        [void](Invoke-Adb -Arguments "-s `"$serial`" shell settings put secure install_non_market_apps 1" -TimeoutSec 6)
 
         if ($CleanMode -eq 1) {
-            Set-R1Progress 55 "Dọn app hệ thống xung đột"
-            & adb -s $script:SERIAL shell "rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip /data/local/tmp/*.apk 2>/dev/null" 2>$null | Out-Null
-            foreach ($pkg in @("airskill","exceptionreporter","systemtool","device","otaservice","productiontest","bugreport")) {
-                & adb -s $script:SERIAL shell /system/bin/pm hide "com.phicomm.speaker.$pkg" 2>$null | Out-Null
+            Set-R1Progress 55 "Dọn app hệ thống & app bên thứ 3 cũ"
+            [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip /data/local/tmp/*.apk 2>/dev/null`"" -TimeoutSec 8)
+            $hidePkgs = @("player", "ijetty", "airskill", "device", "exceptionreporter", "systemtool", "otaservice", "productiontest", "bugreport")
+            foreach ($hp in $hidePkgs) {
+                [void](Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm hide com.phicomm.speaker.$hp" -TimeoutSec 5)
+            }
+            $thirdRes = Invoke-Adb -Arguments "-s `"$serial`" shell pm list packages -3" -TimeoutSec 8
+            $removedCnt = 0
+            foreach ($line in ($thirdRes.StdOut -split "`n")) {
+                if ($line -match '^package:(.+)$') {
+                    $tp = $Matches[1].Trim()
+                    if (-not $tp -or $tp -like "com.phicomm.*" -or $tp -like "com.android.*" -or $tp -eq "android") { continue }
+                    [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"am force-stop $tp; pm uninstall $tp`"" -TimeoutSec 10)
+                    $removedCnt++
+                }
+            }
+            if ($removedCnt -gt 0) {
+                Write-UiOk "Đã gỡ $removedCnt app bên thứ 3 cũ."
             }
         }
 
-        Set-R1Progress 70 "Đẩy $APK_NAME -> $REMOTE_APK"
-        $cacheFile = Join-Path $CACHE_DIR $APK_NAME
-        & adb -s $script:SERIAL push $cacheFile $REMOTE_APK 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) { Ui-Err "Push APK thất bại ($($script:SERIAL))."; return $false }
-
-        Set-R1Progress 82 "Cài đặt tách nền (pm install -r)"
-        & adb -s $script:SERIAL shell "rm -f $REMOTE_LOG; trap '' HUP; pm install -r $REMOTE_APK < /dev/null > $REMOTE_LOG 2>&1 &" 2>$null | Out-Null
-        $installOut = Wait-DetachedPmInstall
-
-        if ($installOut -match "INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
-            Ui-Warn "Lệch chữ ký, gỡ $PKG_NAME và cài lại..."
-            & adb -s $script:SERIAL uninstall $PKG_NAME 2>$null | Out-Null
-            & adb -s $script:SERIAL shell "rm -f $REMOTE_LOG; trap '' HUP; pm install -r $REMOTE_APK < /dev/null > $REMOTE_LOG 2>&1 &" 2>$null | Out-Null
-            $installOut = Wait-DetachedPmInstall
+        $localCacheApk = Join-Path $script:CacheDir $script:ApkName
+        Set-R1Progress 70 "Đẩy $($script:ApkName) -> loa"
+        $pushRes = Invoke-Adb -Arguments "-s `"$serial`" push `"$localCacheApk`" `"$($script:RemoteApk)`"" -TimeoutSec 60
+        if ($pushRes.ExitCode -ne 0) {
+            Write-UiErr "Push APK thất bại ($serial): $($pushRes.StdErr)"
+            return $false
         }
 
-        if ($installOut -notmatch "Success") {
-            & adb -s $script:SERIAL shell "rm -f $REMOTE_APK $REMOTE_LOG 2>/dev/null" 2>$null | Out-Null
-            Ui-Err "Cài thất bại: $(if ($installOut) { $installOut } else { 'timeout' })"
+        Set-R1Progress 82 "Cài đặt tách nền (pm install -r)"
+        [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -f $($script:RemoteLog); trap '' HUP; pm install -r $($script:RemoteApk) < /dev/null > $($script:RemoteLog) 2>&1 &`"" -TimeoutSec 8)
+        $installOut = Wait-DetachedPmInstall -Serial $serial
+
+        if ($installOut -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+            Write-UiWarn "Lệch chữ ký, gỡ $($script:PkgName) và cài lại..."
+            [void](Invoke-Adb -Arguments "-s `"$serial`" uninstall $($script:PkgName)" -TimeoutSec 12)
+            [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -f $($script:RemoteLog); trap '' HUP; pm install -r $($script:RemoteApk) < /dev/null > $($script:RemoteLog) 2>&1 &`"" -TimeoutSec 8)
+            $installOut = Wait-DetachedPmInstall -Serial $serial
+        }
+
+        if ($installOut -notmatch 'Success') {
+            [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -f $($script:RemoteApk) $($script:RemoteLog) 2>/dev/null`"" -TimeoutSec 6)
+            Write-UiErr "Cài thất bại: $(if ($installOut) { $installOut } else { 'timeout' })"
             return $false
         }
 
         Set-R1Progress 92 "Kích hoạt MainActivity & WebUI"
-        if (Activate-MainAndWebUI $targetIp) { $webuiMsg = "WebUI 8081 đã lên" }
-        else { $webuiMsg = "WebUI 8081 chưa phản hồi sau 16s" }
+        if (Enable-MainAndWebUi -Serial $serial -TargetIp $cleanIp) {
+            $webuiMsg = "WebUI 8081 đã lên"
+        } else {
+            $webuiMsg = "WebUI 8081 chưa phản hồi sau 16s"
+        }
+        Remove-Item -Path $localCacheApk -Force -ErrorAction SilentlyContinue
+        Get-ChildItem -Path $script:CacheDir -Filter "*.tmp" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     }
 
     Set-R1Progress 100 "Hoàn tất"
-    Ui-Ok "Cài xong ($webuiMsg) -> http://${targetIp}:8081/"
+    Write-UiOk "Cài xong ($webuiMsg) -> http://${cleanIp}:8081/ (đã dọn file tạm trên loa & PC)"
 
-    if ($ASSUME_YES -ne "1" -and $R1_DRYRUN -ne "1") {
-        if ($targetIp -eq "192.168.43.1") {
+    if (-not $script:AssumeYes -and -not $script:IsDryRun) {
+        if ($cleanIp -eq "192.168.43.1") {
             $cfg = Read-R1Input "Cấu hình WiFi nhà cho loa ngay bây giờ? [Y/n]: " "y"
-            if ($cfg.ToLower() -notin @("n","no")) { Run-WifiConfig 1 | Out-Null }
+            if ($cfg.ToLower() -notin @("n", "no")) {
+                [void](Invoke-WifiConfig -Mode 1)
+            }
         } else {
             $rb = Read-R1Input "Khởi động lại loa ngay bây giờ? [y/N]: " "n"
-            if ($rb.ToLower() -in @("y","yes")) { Safe-AdbReboot $script:SERIAL }
-            else { & adb disconnect $script:SERIAL 2>$null | Out-Null }
+            if ($rb.ToLower() -in @("y", "yes")) {
+                Invoke-SafeAdbReboot -Serial $serial
+            } else {
+                [void](Invoke-Adb -Arguments "disconnect `"$serial`"" -TimeoutSec 3)
+            }
         }
     } else {
-        & adb disconnect $script:SERIAL 2>$null | Out-Null
+        [void](Invoke-Adb -Arguments "disconnect `"$serial`"" -TimeoutSec 3)
     }
     return $true
 }
 
-function Run-LanInstall {
-    Select-TargetSpeaker
-    if (-not $script:TARGET_IP) { return $false }
+function Invoke-LanInstall {
+    $targetIp = Select-TargetSpeaker
+    if ([string]::IsNullOrWhiteSpace($targetIp)) { return }
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA $($script:TARGET_IP)" -ForegroundColor Yellow
+    Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA $targetIp" -ForegroundColor Yellow
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     Write-Host "  1) Cài mới hoàn toàn (Clean Install)"
     Write-Host "  2) Cập nhật / Nâng cấp (Update)"
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     $mode = Read-R1Input "Chọn chế độ [1-2, Mặc định: 1]: " "1"
-    if ($mode -eq "2") { return (Do-ExecuteInstall $script:TARGET_IP 0) }
-    return (Do-ExecuteInstall $script:TARGET_IP 1)
+    if ($mode -eq "2") {
+        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 0)
+    } else {
+        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 1)
+    }
 }
 
-function Run-ApInstall {
+function Invoke-ApInstall {
     Clear-RunScreen
-    Ui-Guide "Chuẩn bị $APK_NAME (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
-    Set-R1Progress 20 "Kiểm tra/tải sẵn $APK_NAME"
-    if (-not (Ensure-Apk 0)) { Ui-Err "Không có/tải được $APK_NAME."; return $false }
+    Write-UiGuide "Chuẩn bị APK mới nhất (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
+    Set-R1Progress 20 "Kiểm tra/tải sẵn APK mới nhất"
+    if (-not (Ensure-Apk -ForceFresh $false)) {
+        Write-UiErr "Không có/tải được $($script:ApkName)."
+        return
+    }
     Complete-R1Progress
-    Read-R1Input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi của Loa: " "" | Out-Null
+    [void](Read-R1Input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi của Loa: " "")
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA (AP MODE)" -ForegroundColor Yellow
@@ -636,178 +973,216 @@ function Run-ApInstall {
     Write-Host "  2) Cập nhật / Nâng cấp (Update)"
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     $mode = Read-R1Input "Chọn chế độ [1-2, Mặc định: 1]: " "1"
-    if ($mode -eq "2") { return (Do-ExecuteInstall "192.168.43.1" 0) }
-    return (Do-ExecuteInstall "192.168.43.1" 1)
-}
-
-# ---------------- 7. Firmware update ----------------
-function Has-FirmwareAssetLocal {
-    param([string]$RelPath, [string]$CacheName)
-    $urlRel = $RelPath -replace '\\','/'
-    $dirs = @()
-    if ($env:R1_BAT_DIR) { $dirs += $env:R1_BAT_DIR }
-    $dirs += $SCRIPT_DIR
-    $dirs += (Get-Location).Path
-    foreach ($d in $dirs) {
-        if (-not $d -or $d -eq "/tmp") { continue }
-        $p = Join-Path $d $urlRel
-        if ((Test-Path $p) -and ((Get-Item $p).Length -gt 0)) { return $true }
+    if ($mode -eq "2") {
+        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 0)
+    } else {
+        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 1)
     }
-    $cacheFile = Join-Path $CACHE_DIR $CacheName
-    return ((Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -gt 0))
 }
 
+# ------------------------------------------------------------------------------
+# 7. CẬP NHẬT FIRMWARE ROM -> 3448 (THUẦN AP MODE 192.168.43.1)
+# ------------------------------------------------------------------------------
 function Get-FirmwareAsset {
-    param([string]$RelPath, [string]$CacheName)
-    $urlRel = $RelPath -replace '\\','/'
-    $dirs = @()
-    if ($env:R1_BAT_DIR) { $dirs += $env:R1_BAT_DIR }
-    $dirs += $SCRIPT_DIR
-    $dirs += (Get-Location).Path
+    param([string]$RelPath, [string]$CacheName, [switch]$CheckOnly)
+    $winRel = $RelPath -replace '/', '\'
+    $urlRel = $RelPath -replace '\\', '/'
+    $dirs = @($script:ScriptDir, (Get-Location).Path) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
     foreach ($d in $dirs) {
-        if (-not $d -or $d -eq "/tmp") { continue }
-        $p = Join-Path $d $urlRel
+        $p = Join-Path $d $winRel
         if ((Test-Path $p) -and ((Get-Item $p).Length -gt 0)) { return $p }
     }
-    Ensure-Dir $CACHE_DIR
-    $cacheFile = Join-Path $CACHE_DIR $CacheName
+    $cacheFile = Join-Path $script:CacheDir $CacheName
     if ((Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -gt 0)) { return $cacheFile }
+    if ($CheckOnly -or $script:IsDryRun) { return "" }
+
+    New-Item -ItemType Directory -Force -Path $script:CacheDir | Out-Null
+    $tmp = "$cacheFile.tmp"
     try {
-        Invoke-WebRequest -Uri "$($BASE_URL.TrimEnd('/'))/$urlRel" -OutFile "$cacheFile.tmp" -UseBasicParsing -TimeoutSec 240
-        Move-Item "$cacheFile.tmp" $cacheFile -Force
-        if ((Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -gt 0)) { return $cacheFile }
-    } catch { Remove-Item "$cacheFile.tmp" -Force -ErrorAction SilentlyContinue }
-    return $null
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 240 -Uri "$($script:BaseUrl)/$urlRel" -OutFile $tmp -ErrorAction Stop
+        if ((Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 0)) {
+            Move-Item -Path $tmp -Destination $cacheFile -Force
+            return $cacheFile
+        }
+    } catch {}
+    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    return ""
 }
 
-function Prefetch-AllOtaAp {
-    Ensure-Dir $CACHE_DIR
-    if ($R1_DRYRUN -eq "1") { return }
-    $total = 1 + ($OTA_STAGES.Count * 2)
-    $doneCnt = 0
-    Set-R1Progress 1 "Tải EchoService.apk (1 lần)"
-    Get-FirmwareAsset "new_EchoService.apk" "new_EchoService.apk" | Out-Null
-    $doneCnt++
-    foreach ($v in $OTA_STAGES) {
-        $zRel = "firmware/incremental-ota-${v}.zip"; $zCache = "incremental-ota-${v}.zip"
-        $tRel = "ota/ota-${v}.txt";                 $tCache = "ota-${v}.txt"
-        if (-not (Has-FirmwareAssetLocal $zRel $zCache)) {
-            $pct = [int]($doneCnt * 100 / $total)
-            Set-R1Progress $pct "Tải $zCache"
-            Get-FirmwareAsset $zRel $zCache | Out-Null
+function Test-AllOtaCache {
+    if (-not (Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk" -CheckOnly)) { return $false }
+    foreach ($v in $script:OtaStages) {
+        if (-not (Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip" -CheckOnly)) { return $false }
+        if (-not (Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt" -CheckOnly)) { return $false }
+    }
+    return $true
+}
+
+function Invoke-PrefetchAllOta {
+    if ($script:IsDryRun) { return }
+    New-Item -ItemType Directory -Force -Path $script:CacheDir | Out-Null
+    $total = 1 + ($script:OtaStages.Count * 2)
+    $done = 0
+    Set-R1Progress 1 "Tải new_EchoService.apk (1 lần)"
+    [void](Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk")
+    $done++
+    foreach ($v in $script:OtaStages) {
+        if (-not (Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip" -CheckOnly)) {
+            Set-R1Progress ([int]($done * 100 / $total)) "Tải incremental-ota-$v.zip"
+            [void](Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip")
         }
-        $doneCnt++
-        if (-not (Has-FirmwareAssetLocal $tRel $tCache)) {
-            $pct = [int]($doneCnt * 100 / $total)
-            Set-R1Progress $pct "Tải $tCache"
-            Get-FirmwareAsset $tRel $tCache | Out-Null
+        $done++
+        if (-not (Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt" -CheckOnly)) {
+            Set-R1Progress ([int]($done * 100 / $total)) "Tải ota-$v.txt"
+            [void](Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt")
         }
-        $doneCnt++
+        $done++
     }
     Set-R1Progress 100 "Đã đồng bộ cache OTA"
     Complete-R1Progress
 }
 
-function Clean-OtaCachePrompt {
-    if ($ASSUME_YES -eq "1" -or $R1_DRYRUN -eq "1") { return }
-    $ans = Read-R1Input "Đã lên 3448. Xóa file OTA tạm trong $CACHE_DIR? [y/N]: " "n"
-    if ($ans.ToLower() -in @("y","yes")) {
-        Get-ChildItem $CACHE_DIR -Include "new_EchoService.apk","incremental-ota-*.zip","ota-*.txt" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-        Ui-Ok "Đã xóa file OTA tạm."
-    }
+function Clear-OtaCache {
+    if ($script:IsDryRun) { return }
+    Remove-Item (Join-Path $script:CacheDir "new_EchoService.apk") -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Path $script:CacheDir -Filter "incremental-ota-*.zip" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -Path $script:CacheDir -Filter "ota-*.txt" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    Write-UiOk "Đã dọn sạch file OTA tạm trên PC & loa."
 }
 
-function Run-FirmwareUpdate {
-    Write-Host ""
-    Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "  1) Quét tìm loa trong mạng LAN"
-    Write-Host "  2) Kết nối qua WiFi của loa (AP Mode: 192.168.43.1)"
-    Write-Host "  3) Nhập địa chỉ IP loa thủ công"
-    Write-Host "  0) Quay lại menu chính"
-    Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    $src = Read-R1Input "Chọn cách kết nối [1-3, Mặc định: 1]: " "1"
-    $fwIp = ""
-    switch ($src) {
-        "0" { return }
-        "2" { $fwIp = "192.168.43.1" }
-        "3" { $fwIp = Read-R1Input "Nhập IP loa: " "" }
-        default { Select-TargetSpeaker; $fwIp = $script:TARGET_IP }
-    }
-    if (-not $fwIp) { return $false }
-    $fwIp = $fwIp.Split(":")[0]
+function Invoke-FirmwareUpdate {
+    $fwIp = "192.168.43.1"
     $fwSerial = "${fwIp}:5555"
-    if (-not (Ensure-Adb)) { return $false }
-
-    if ($fwIp -eq "192.168.43.1") {
-        Clear-RunScreen
-        Ui-Guide "Đang ở WiFi nhà: tải sẵn toàn bộ gói OTA 1 lần."
-        Prefetch-AllOtaAp
-        Ui-Ok "Cache OTA sẵn sàng tại $CACHE_DIR."
-        Ui-Guide "Đổi WiFi sang 'Phicomm_R1_xxxx' rồi bấm Enter để đọc ROM."
-        Read-R1Input "Enter: " "" | Out-Null
-    }
+    if (-not (Ensure-Adb)) { return }
 
     Clear-RunScreen
-    Ui-Guide "Không rút nguồn loa khi đang kiểm tra/flash ROM."
-    Set-R1Progress 20 "Kết nối & đọc ROM $fwSerial"
-    if (-not (Robust-AdbConnect $fwSerial $fwIp)) { Ui-Err "Không kết nối được $fwSerial."; return $false }
-    $fwVer = (((& adb -s $fwSerial shell getprop ro.build.version.incremental 2>$null) -join "") -replace "\s","").Trim()
-    Complete-R1Progress
-
-    if ($fwVer -eq "3448") {
-        Ui-Ok "Loa $fwIp đã ở ROM 3448."
-        if ($fwIp -eq "192.168.43.1") { Clean-OtaCachePrompt }
-        & adb disconnect $fwSerial 2>$null | Out-Null
-        return $true
-    }
-
-    $fwNext = ""
-    switch ($fwVer) {
-        "3119" { $fwNext = "3166" }
-        "3166" { $fwNext = "3331" }
-        "3174" { $fwNext = "3318" }
-        "3318" { $fwNext = "3331" }
-        "3331" { $fwNext = "3448" }
-        "3415" { $fwNext = "3448" }
-        default { Ui-Warn "Không hỗ trợ OTA cho ROM '$fwVer'."; & adb disconnect $fwSerial 2>$null | Out-Null; return $false }
-    }
-
-    Ui-Guide "ROM hiện tại: $fwVer -> chặng tiếp: $fwNext."
-    $cf = Read-R1Input "Enter xác nhận flash $fwVer -> $fwNext (n=hủy): " "y"
-    if ($cf.ToLower() -in @("n","no")) { & adb disconnect $fwSerial 2>$null | Out-Null; return $true }
-
-    $echoApk = Get-FirmwareAsset "new_EchoService.apk" "new_EchoService.apk"
-    if (-not $echoApk) { Ui-Err "Thiếu new_EchoService.apk."; return $false }
-    $fwZip = Get-FirmwareAsset "firmware/incremental-ota-${fwVer}.zip" "incremental-ota-${fwVer}.zip"
-    if (-not $fwZip) { Ui-Err "Thiếu incremental-ota-${fwVer}.zip."; return $false }
-    $otaTxt = Get-FirmwareAsset "ota/ota-${fwVer}.txt" "ota-${fwVer}.txt"
-    if (-not $otaTxt) { Ui-Err "Thiếu ota-${fwVer}.txt."; return $false }
-
-    Set-R1Progress 65 "Đẩy EchoService & OTA ($fwVer)"
-    & adb -s $fwSerial shell "am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip" 2>$null | Out-Null
-    & adb -s $fwSerial push $echoApk /data/local/tmp/new_EchoService.apk 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { Ui-Err "Push EchoService lỗi."; return $false }
-    & adb -s $script:SERIAL shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk 2>$null | Out-Null
-    & adb -s $fwSerial push $fwZip "/sdcard/incremental-ota-${fwVer}.zip" 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { Ui-Err "Push OTA zip lỗi."; return $false }
-    & adb -s $fwSerial push $otaTxt /sdcard/otaprop.txt 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { Ui-Err "Push otaprop.txt lỗi."; return $false }
-
-    Set-R1Progress 95 "Khởi động lại flash ROM"
-    Safe-AdbReboot $fwSerial
-    if ($fwNext -eq "3448") {
-        Ui-Ok "Đã gửi chặng cuối -> 3448; chờ 2-4 phút rồi kiểm tra lại."
+    Write-UiGuide "Cập nhật Firmware ROM lên 3448 (chỉ chạy qua AP Mode: $fwIp)."
+    if (Test-AllOtaCache) {
+        Write-UiOk "Đã có sẵn đủ cache OTA trong $($script:CacheDir) (không cần tải lại)."
     } else {
-        Ui-Ok "Đã gửi $fwVer -> $fwNext; chờ flash xong rồi chạy lại [5]->[2] (dùng sẵn cache)."
+        Write-UiGuide "Đang ở WiFi nhà: tải sẵn toàn bộ gói OTA 1 lần."
+        Invoke-PrefetchAllOta
+        Write-UiOk "Cache OTA sẵn sàng tại $($script:CacheDir)."
     }
-    return $true
+
+    Write-UiGuide "Bật AP Mode trên loa (giữ nút đỉnh 6 giây nếu cần), sau đó kết nối WiFi 'Phicomm_R1_xxxx'."
+    $ans = Read-R1Input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi loa (q=về menu): " ""
+    if ($ans.ToLower() -in @("q", "quit", "exit")) { return }
+
+    while ($true) {
+        Clear-RunScreen
+        Write-UiGuide "Không rút nguồn loa khi đang kiểm tra/flash ROM (AP Mode)."
+        Set-R1Progress 20 "Kết nối & đọc ROM $fwSerial"
+        if (-not (Invoke-RobustAdbConnect -Serial $fwSerial -TargetIp $fwIp)) {
+            Complete-R1Progress
+            Write-UiWarn "Chưa kết nối được $fwSerial."
+            Write-UiGuide "Chờ loa khởi động xong, đưa loa về AP Mode và nối lại WiFi 'Phicomm_R1_xxxx'."
+            $retryAns = Read-R1Input "Enter để thử kết nối lại (q=về menu): " ""
+            if ($retryAns.ToLower() -in @("q", "quit", "exit")) { return }
+            continue
+        }
+
+        $fwVer = (Invoke-Adb -Arguments "-s `"$fwSerial`" shell getprop ro.build.version.incremental" -TimeoutSec 5).StdOut.Trim()
+        Complete-R1Progress
+
+        if ($fwVer -eq "3448") {
+            Write-UiOk "Loa đã ở ROM mới nhất 3448!"
+            [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell `"rm -f /data/local/tmp/new_EchoService.apk /sdcard/otaprop.txt /sdcard/incremental*.zip 2>/dev/null`"" -TimeoutSec 6)
+            Clear-OtaCache
+            [void](Invoke-Adb -Arguments "disconnect `"$fwSerial`"" -TimeoutSec 3)
+            Write-Host ""
+            $cfgNow = Read-R1Input "Nạp cấu hình WiFi nhà cho loa luôn? [Y/n]: " "y"
+            if ($cfgNow.ToLower() -notin @("n", "no")) {
+                [void](Invoke-WifiConfig -Mode 1)
+            }
+            return
+        }
+
+        $fwNext = switch ($fwVer) {
+            "3119" { "3166" }
+            "3166" { "3331" }
+            "3174" { "3318" }
+            "3318" { "3331" }
+            "3331" { "3448" }
+            "3415" { "3448" }
+            default { "" }
+        }
+        if (-not $fwNext) {
+            Write-UiWarn "Không hỗ trợ OTA cho ROM '$fwVer'."
+            [void](Invoke-Adb -Arguments "disconnect `"$fwSerial`"" -TimeoutSec 3)
+            return
+        }
+
+        Write-UiGuide "ROM hiện tại: $fwVer -> chặng tiếp: $fwNext."
+        $cf = Read-R1Input "Enter xác nhận flash $fwVer -> $fwNext (n=hủy về menu): " "y"
+        if ($cf.ToLower() -in @("n", "no", "q")) {
+            [void](Invoke-Adb -Arguments "disconnect `"$fwSerial`"" -TimeoutSec 3)
+            return
+        }
+
+        $echoApk = Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk"
+        $fwZip = Get-FirmwareAsset -RelPath "firmware/incremental-ota-$fwVer.zip" -CacheName "incremental-ota-$fwVer.zip"
+        $otaTxt = Get-FirmwareAsset -RelPath "ota/ota-$fwVer.txt" -CacheName "ota-$fwVer.txt"
+        if (-not $echoApk -or -not $fwZip -or -not $otaTxt) {
+            Write-UiErr "Thiếu file OTA cho ROM $fwVer."
+            return
+        }
+
+        Set-R1Progress 65 "Đẩy EchoService & OTA ($fwVer)"
+        [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell `"am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip`"" -TimeoutSec 8)
+        if ((Invoke-Adb -Arguments "-s `"$fwSerial`" push `"$echoApk`" /data/local/tmp/new_EchoService.apk" -TimeoutSec 60).ExitCode -ne 0) {
+            Write-UiErr "Push EchoService lỗi."; return
+        }
+        [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk" -TimeoutSec 30)
+        [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell rm -f /data/local/tmp/new_EchoService.apk" -TimeoutSec 5)
+        if ((Invoke-Adb -Arguments "-s `"$fwSerial`" push `"$fwZip`" `"/sdcard/incremental-ota-$fwVer.zip`"" -TimeoutSec 120).ExitCode -ne 0) {
+            Write-UiErr "Push OTA zip lỗi."; return
+        }
+        if ((Invoke-Adb -Arguments "-s `"$fwSerial`" push `"$otaTxt`" /sdcard/otaprop.txt" -TimeoutSec 15).ExitCode -ne 0) {
+            Write-UiErr "Push otaprop.txt lỗi."; return
+        }
+
+        Set-R1Progress 95 "Khởi động lại để kích hoạt OTA"
+        Invoke-SafeAdbReboot -Serial $fwSerial
+        Complete-R1Progress
+
+        Write-Host ""
+        Write-UiOk "Đã đẩy gói OTA $fwVer -> $fwNext và khởi động lại loa."
+        Write-UiGuide "1. Chờ loa khởi động lại hoàn toàn (~30-45 giây, KHÔNG rút nguồn)."
+        Write-UiGuide "2. Đưa loa về AP Mode (giữ nút đỉnh 6 giây nếu chưa tự phát WiFi)."
+        Write-UiGuide "3. Kết nối lại WiFi 'Phicomm_R1_xxxx' để nạp WiFi kích hoạt OTA."
+        $apWifiAns = Read-R1Input "Enter khi ĐÃ NỐI LẠI WiFi loa để nạp WiFi nhà (q=về menu): " ""
+        if ($apWifiAns.ToLower() -in @("q", "quit", "exit")) { return }
+
+        [void](Invoke-WifiConfig -Mode 2)
+
+        Write-Host ""
+        if ($fwNext -eq "3448") {
+            Write-UiOk "Loa đã nhận WiFi và sẽ tự chạy OTA lên 3448 trong 2-4 phút (KHÔNG rút nguồn)."
+            Write-UiGuide "Sau 3-4 phút dùng mục [4] Quét LAN để kiểm tra ROM 3448."
+            if (-not $script:AssumeYes -and -not $script:IsDryRun) {
+                $rmCache = Read-R1Input "Đã đến chặng cuối 3448. Xóa cache OTA tạm trên PC luôn? [Y/n]: " "y"
+                if ($rmCache.ToLower() -notin @("n", "no")) {
+                    Clear-OtaCache
+                }
+            }
+            return
+        }
+
+        Write-UiOk "Loa đã nhận WiFi và đang tự chạy OTA lên $fwNext (chờ 2-4 phút, KHÔNG rút nguồn)."
+        Write-UiGuide "Sau khi loa nâng xong lên ${fwNext}: giữ nút đỉnh 6 giây về AP Mode, nối lại 'Phicomm_R1_xxxx'."
+        $nextAns = Read-R1Input "Enter sau khi nối lại AP để chạy chặng tiếp theo (giữ cache OTA, q=về menu): " ""
+        if ($nextAns.ToLower() -in @("q", "quit", "exit")) { return }
+    }
 }
 
-# ---------------- 8. Menu & entry ----------------
-function Show-Menu {
+# ------------------------------------------------------------------------------
+# 8. MENU & CLI ENTRYPOINT
+# ------------------------------------------------------------------------------
+function Show-MainMenu {
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "     BỘ CÀI ĐẶT PHICOMM R1 (WINDOWS / R1-AI-V2)" -ForegroundColor Yellow
+    Write-Host "   BỘ CÀI ĐẶT PHICOMM R1 (WINDOWS/R1-AI-V2)  " -ForegroundColor Yellow
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "  1) Cấu hình WiFi cho loa (AP Mode)"
@@ -818,56 +1193,58 @@ function Show-Menu {
     Write-Host ""
     Write-Host "  4) Quét LAN, kiểm tra ROM & Khởi động lại loa"
     Write-Host ""
-    Write-Host "  5) Cập nhật Firmware ROM lên 3448 (Fix lỗi LED)"
+    Write-Host "  5) Cập nhật Firmware ROM lên 3448 (AP Mode)"
     Write-Host ""
     Write-Host "  6) Thoát"
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    $c = Read-R1Input "Chọn [1-6]: " "6"
-    return ($c -replace '\s','')
+    return (Read-R1Input "Chọn [1-6]: " "6").Trim()
 }
 
-# ---- CLI shortcuts ----
-if ($RUN_WIFI_CLI) { Run-WifiConfig | Out-Null; exit 0 }
-if ($RUN_SCAN_CLI) { Scan-SpeakerIp; exit 0 }
-if ($RUN_CLEAN_CLI -and $USER_IP) { Do-ExecuteInstall $USER_IP 1 | Out-Null; exit 0 }
-if ($RUN_AIONLY_CLI -and $USER_IP) { Do-ExecuteInstall $USER_IP 0 | Out-Null; exit 0 }
-if ($USER_IP) { Do-ExecuteInstall $USER_IP 0 | Out-Null; exit 0 }
+if ($Wifi) { [void](Invoke-WifiConfig -Mode 0); exit 0 }
+if ($Scan) { Scan-SpeakerIp; exit 0 }
+if ($Clean -and $Ip) { $ok = Invoke-ExecuteInstall -TargetIp $Ip -CleanMode 1; exit $(if ($ok) { 0 } else { 1 }) }
+if (($Update -or $AiOnly) -and $Ip) { $ok = Invoke-ExecuteInstall -TargetIp $Ip -CleanMode 0; exit $(if ($ok) { 0 } else { 1 }) }
+if ($Ip) { $ok = Invoke-ExecuteInstall -TargetIp $Ip -CleanMode 0; exit $(if ($ok) { 0 } else { 1 }) }
 
-Setup-Tools
+[void](Ensure-Adb)
 while ($true) {
-    $choice = Show-Menu
+    $script:SkipMenuPause = $false
+    $choice = Show-MainMenu
     switch ($choice) {
-        "1" { Run-WifiConfig | Out-Null }
-        "2" { Run-LanInstall | Out-Null }
-        "3" { Run-ApInstall | Out-Null }
+        "1" { [void](Invoke-WifiConfig -Mode 0) }
+        "2" { Invoke-LanInstall }
+        "3" { Invoke-ApInstall }
         "4" {
             Scan-SpeakerIp
-            if ($script:TOTAL_FOUND -gt 0) {
-                $rb = Read-R1Input "STT reboot (Enter=bỏ): " ""
-                if ($rb -match '^\d+$') {
-                    $ipsFile = Join-Path $script:scan_tmp "ips.txt"
-                    $ips = Get-Content $ipsFile
-                    $idx = [int]$rb - 1
-                    if ($idx -ge 0 -and $idx -lt $ips.Count) {
-                        $ip = $ips[$idx].Trim()
-                        if ((Ensure-Adb) -and (Robust-AdbConnect "${ip}:5555" $ip)) {
-                            Safe-AdbReboot "${ip}:5555"
-                            Ui-Ok "Đã reboot $ip."
+            $count = $script:FoundSpeakers.Count
+            if ($count -gt 0) {
+                $rb = Read-R1Input "Nhập STT loa để reboot (Enter để về menu): " ""
+                if ([string]::IsNullOrWhiteSpace($rb)) {
+                    $script:SkipMenuPause = $true
+                } else {
+                    $num = 0
+                    if ([int]::TryParse($rb, [ref]$num) -and $num -ge 1 -and $num -le $count) {
+                        $selIp = $script:FoundSpeakers[$num - 1].Ip
+                        if ((Ensure-Adb) -and (Invoke-RobustAdbConnect -Serial "${selIp}:5555" -TargetIp $selIp)) {
+                            Invoke-SafeAdbReboot -Serial "${selIp}:5555"
+                            Write-UiOk "Đã reboot $selIp."
                         }
+                    } else {
+                        Write-UiWarn "STT không hợp lệ, quay lại menu."
+                        $script:SkipMenuPause = $true
                     }
                 }
-            }
-            if ($script:scan_tmp -and (Test-Path $script:scan_tmp)) {
-                Remove-Item $script:scan_tmp -Recurse -Force -ErrorAction SilentlyContinue
+            } else {
+                $script:SkipMenuPause = $true
             }
         }
-        "5" { Run-FirmwareUpdate | Out-Null }
-        { $_ -in @("6","q","Q","exit") } { Ui-Ok "Đã thoát."; break }
-        default { Ui-Warn "Chọn 1-6."; continue }
+        "5" { Invoke-FirmwareUpdate }
+        { $_ -in @("6", "q", "Q", "exit") } { Write-UiOk "Đã thoát."; break }
+        default { Write-UiWarn "Chọn 1-6."; continue }
     }
-    if ($ASSUME_YES -ne "1" -and $R1_DRYRUN -ne "1") {
-        Read-R1Input "Enter về menu: " "" | Out-Null
+    if (-not $script:SkipMenuPause -and -not $script:AssumeYes -and -not $script:IsDryRun) {
+        [void](Read-R1Input "Enter về menu: " "")
     }
     Clear-RunScreen
 }
