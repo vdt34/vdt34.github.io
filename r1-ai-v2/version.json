@@ -1,14 +1,15 @@
 {
-    "versionCode":  9,
-    "versionName":  "1.0.4",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.4.apk",
-    "sha256":  "cc9b89bceaa6039aef48d4658336ff0cf054978a132294bfec011ea439dd299a",
-    "size":  5249901,
+    "versionCode":  10,
+    "versionName":  "1.0.5",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.5.apk",
+    "sha256":  "c2f2c6d8692c1f0cbf780db4625ed83a35891fc586ea03767bd06144980e1920",
+    "size":  4897385,
     "date":  "2026-12-27",
     "changelog":  [
-                      "Nâng cấp trình phát lên AndroidX Media3 1.8.1 và hợp nhất toàn bộ nguồn YouTube, Zing MP3, VOV Radio và DLNA (bỏ MediaPlayer cũ)",
-                      "Sửa triệt để lỗi YouTube nghe bài được bài không (100% nội bộ không cần server ngoài): IOS_PRODUCER + VISIONOS HLS/140 + ChunkedYoutubeDataSource 512 KB (hết 403 và bóp băng thông 32 KB/s)",
-                      "Sửa triệt để Zing MP3 trên Android 5.1.1: chuyển phát qua Media3 + OkHttp/Conscrypt TLS 1.3, ưu tiên bài miễn phí, gắn nhãn VIP, cache cookie và tự fallback 2 chiều Zing MP3 \u003c-\u003e YouTube",
-                      "Tắt hoàn toàn Video decoder (khóa Stereo 2 kênh) để phát YouTube Live và VOV Radio nhẹ RAM/CPU hơn trên RK3229"
+                      "Sửa triệt để lỗi crash native (SIGABRT) khi phát Zing MP3 và YouTube fallback trên Android 5.1.1 (hạ Conscrypt 2.5.3 -\u003e 2.5.2, đồng bộ NetworkClient cho AI Brain)",
+                      "Sửa lỗi VAD bị kẹt mở 60 giây trong phòng yên tĩnh và lỗi mic kẹt ngắt câu trả lời của Gemini Live (tách VAD trước AGC, sàn giọng nói thích nghi, tự dừng mic khi đổi AI/gửi chat Web)",
+                      "Sửa nút bấm vật lý trên đỉnh loa hoạt động ổn định sau boot/OTA/khởi động lại (bổ sung đọc evdev /dev/input/event0 và tự giữ focus MainActivity)",
+                      "Tắt tiếng bíp trùng khi đánh thức Okay Nabu, tối ưu mic gain phần mềm cho mảng 4-mic RK_MA4, bỏ file thừa gtcrn.onnx (giảm ~350 KB APK)",
+                      "Sửa lỗi badge đỏ số 1 luôn hiện ở mục Cập nhật phần mềm, tự khôi phục LED sau 4 giây test màu, và khử trùng tin nhắn chat Web Xiaozhi"
                   ]
 }
