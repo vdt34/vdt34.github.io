@@ -853,7 +853,7 @@ run_firmware_update() {
     set_r1_install_progress 65 "Đẩy EchoService & OTA ($fw_ver)"
     adb -s "$fw_serial" shell "am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip" </dev/null >/dev/null 2>&1 || true
     adb -s "$fw_serial" push "$echo_apk" /data/local/tmp/new_EchoService.apk </dev/null >/dev/null 2>&1 || { ui_err "Push EchoService lỗi."; return 1; }
-    adb -s "$SERIAL" shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk </dev/null >/dev/null 2>&1 || true
+    adb -s "$fw_serial" shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk </dev/null >/dev/null 2>&1 || true
     adb -s "$fw_serial" push "$fw_zip" "/sdcard/incremental-ota-${fw_ver}.zip" </dev/null >/dev/null 2>&1 || { ui_err "Push OTA zip lỗi."; return 1; }
     adb -s "$fw_serial" push "$ota_txt" /sdcard/otaprop.txt </dev/null >/dev/null 2>&1 || { ui_err "Push otaprop.txt lỗi."; return 1; }
 
