@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Reboot
 )
 
@@ -31,7 +31,7 @@ if (-not (Test-Path $ApkPath)) {
 }
 
 Write-Host "Using APK: $ApkPath"
-Write-Host "[1/5] Connecting to $Target ..."
+Write-Host "[1/6] Connecting to $Target ..."
 $connOut = & adb connect $Target 2>&1 | Out-String
 Write-Host $connOut.Trim()
 if ($LASTEXITCODE -ne 0 -or $connOut -match "unable to connect|cannot connect|failed to connect") {
@@ -40,7 +40,24 @@ if ($LASTEXITCODE -ne 0 -or $connOut -match "unable to connect|cannot connect|fa
 }
 & adb -s $Target wait-for-device 2>&1 | Out-Null
 
-Write-Host "[2/5] Pushing $ApkPath -> $RemoteApk ..."
+Write-Host "[2/6] Enabling non-market install & hiding conflicting OEM apps ..."
+& adb -s $Target shell "settings put secure install_non_market_apps 1" 2>&1 | Out-Null
+$HidePkgs = @(
+    "com.phicomm.speaker.player",
+    "com.phicomm.speaker.ijetty",
+    "com.phicomm.speaker.airskill",
+    "com.phicomm.speaker.device",
+    "com.phicomm.speaker.exceptionreporter",
+    "com.phicomm.speaker.systemtool",
+    "com.phicomm.speaker.otaservice",
+    "com.phicomm.speaker.productiontest",
+    "com.phicomm.speaker.bugreport"
+)
+foreach ($hp in $HidePkgs) {
+    & adb -s $Target shell "/system/bin/pm hide $hp" 2>&1 | Out-Null
+}
+
+Write-Host "[3/6] Pushing $ApkPath -> $RemoteApk ..."
 $pushOut = & adb -s $Target push $ApkPath $RemoteApk 2>&1 | Out-String
 Write-Host $pushOut.Trim()
 if ($LASTEXITCODE -ne 0) {
@@ -48,7 +65,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-Write-Host "[3/5] Starting detached pm install -r ..."
+Write-Host "[4/6] Starting detached pm install -r ..."
 & adb connect $Target 2>&1 | Out-Null
 & adb -s $Target wait-for-device 2>&1 | Out-Null
 $startOut = & adb -s $Target shell "rm -f $RemoteLog; trap '' HUP; pm install -r $RemoteApk < /dev/null > $RemoteLog 2>&1 &" 2>&1 | Out-String
@@ -59,7 +76,7 @@ if ($startOut -match "error: closed|device .* not found|offline") {
     & adb -s $Target shell "rm -f $RemoteLog; trap '' HUP; pm install -r $RemoteApk < /dev/null > $RemoteLog 2>&1 &" 2>&1 | Out-Null
 }
 
-Write-Host "[4/5] Polling $RemoteLog (every 5s, max 45s) ..."
+Write-Host "[5/6] Polling $RemoteLog (every 5s, max 45s) ..."
 $installOut = ""
 for ($elapsed = 0; $elapsed -lt 45; $elapsed += 5) {
     Start-Sleep -Seconds 5
@@ -102,7 +119,8 @@ if ($installOut -notmatch "Success") {
 }
 
 if ($Reboot) {
-    Write-Host "[5/5] Rebooting R1 speaker ($Target) ..."
+    Write-Host "[6/6] Activating $Pkg & rebooting R1 speaker ($Target) ..."
+    & adb -s $Target shell "am start -n $Pkg/.MainActivity" 2>&1 | Out-Null
     & adb -s $Target reboot 2>&1 | Out-String | Write-Host
     Write-Host "Waiting 25s for speaker to boot..."
     Start-Sleep -Seconds 25
@@ -125,7 +143,7 @@ if ($Reboot) {
         Write-Warning "WebUI did not respond within 45s after reboot."
     }
 } else {
-    Write-Host "[5/5] Restarting $Pkg ..."
+    Write-Host "[6/6] Restarting $Pkg ..."
     & adb -s $Target shell "am force-stop $Pkg; am start -n $Pkg/.MainActivity" 2>&1 | Out-String | Write-Host
     Start-Sleep -Seconds 2
 }

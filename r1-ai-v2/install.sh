@@ -630,7 +630,7 @@ do_execute_install() {
         if [ "$clean_mode" = "1" ]; then
             set_r1_install_progress 55 "Dọn app hệ thống xung đột"
             adb -s "$SERIAL" shell "rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip /data/local/tmp/*.apk 2>/dev/null" >/dev/null 2>&1 || true
-            for pkg in airskill exceptionreporter systemtool device otaservice productiontest bugreport; do
+            for pkg in player ijetty airskill device exceptionreporter systemtool otaservice productiontest bugreport; do
                 adb -s "$SERIAL" shell /system/bin/pm hide "com.phicomm.speaker.$pkg" >/dev/null 2>&1 || true
             done
         fi
