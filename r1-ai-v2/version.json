@@ -1,14 +1,12 @@
 {
-    "versionCode": 11,
-    "versionName": "1.0.6",
-    "url": "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.6.apk",
-    "sha256": "8de1d741452d447ad2f6016e9ae1e0b719fd9a252d678bc7c2cd4db5a189ee53",
-    "size": 4897398,
-    "date": "2026-12-27",
-    "changelog": [
-        "Cải thiện Zing MP3 tự động fallback sang YouTube (chuyển ngay bài VIP, thử tối đa 3 ứng viên YouTube)",
-        "Sửa triệt để lỗi chat Web Xiaozhi bị lặp thêm dòng MIC (chặn gói STT vọng lại sau khi gửi text)",
-        "Sửa triệt để badge đỏ số 1 mục Cập nhật phần mềm (đổi cache-buster CSS/JS và đồng bộ style.display)",
-        "Mở Hàng đợi phát nhạc từ mọi tab và tự động thu gọn mọi khung/trang con (Hàng đợi, EQ, Kết nối, Đèn, Mic, Telegram, System) khi bấm ra ngoài"
-    ]
+    "versionCode":  12,
+    "versionName":  "1.0.7",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.7.apk",
+    "sha256":  "43f3b71237714edda3b3c71cbee394b29986effd4fd0d2a7cd33a1b566cc74e8",
+    "size":  4906163,
+    "date":  "2026-12-27",
+    "changelog":  [
+                      "Tối ưu Gemini Live/Flash (tải đủ danh sách model, tự động fallback khi lỗi/hết quota, tắt mặc định Google Search)",
+                      "Nâng cấp Media \u0026 Hệ thống (Shuffle/Repeat, Playlist, Kịch bản 1 chạm, Sao lưu/Khôi phục, giới hạn âm lượng đêm)"
+                  ]
 }
