@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Ip = "",
     [switch]$Yes,
     [switch]$DryRun,
@@ -14,7 +14,7 @@
 # =================================================================
 # BỘ CÀI ĐẶT PHICOMM R1 - WINDOWS (PowerShell 5.1 / 7+)
 # Đồng bộ 1:1 với install.sh
-# Tự chọn APK mới nhất: Local semver -> version.json -> app-release.apk
+# Tự chọn APK mới nhất: Local semver (r1-ai-v2-*.apk) -> version.json
 # URL gốc: https://vdt34.github.io/r1-ai-v2/
 # =================================================================
 
@@ -47,7 +47,7 @@ $script:BaseUrl = if (-not [string]::IsNullOrWhiteSpace($ApkBase)) {
 }
 
 $script:CacheDir = Join-Path $env:TEMP "r1_cache"
-$script:ApkName = "app-release.apk"
+$script:ApkName = ""
 $script:ApkUrl = ""
 $script:ApkVersion = ""
 $script:ApkSha256 = ""
@@ -660,7 +660,7 @@ function Select-TargetSpeaker {
 }
 
 # ------------------------------------------------------------------------------
-# 5. APK (LOCAL SEMVER -> VERSION.JSON -> APP-RELEASE.APK)
+# 5. APK (LOCAL SEMVER -> VERSION.JSON)
 # ------------------------------------------------------------------------------
 function Get-SemverKey {
     param([string]$FileName)
@@ -687,23 +687,15 @@ function Find-LocalApk {
             }
         }
     }
-    if ($bestPath) { return $bestPath }
-
-    foreach ($d in $dirs) {
-        $fallback = Join-Path $d "app-release.apk"
-        if ((Test-Path $fallback) -and ((Get-Item $fallback).Length -ge 1000000)) {
-            return $fallback
-        }
-    }
-    return ""
+    return $bestPath
 }
 
 function Fetch-LatestApkMeta {
-    $script:ApkName = "app-release.apk"
-    $script:ApkUrl = "$($script:BaseUrl)/app-release.apk"
+    $script:ApkName = ""
+    $script:ApkUrl = ""
     $script:ApkVersion = ""
     $script:ApkSha256 = ""
-    if ($script:IsDryRun) { return }
+    if ($script:IsDryRun) { return $true }
 
     try {
         $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -713,8 +705,10 @@ function Fetch-LatestApkMeta {
             $script:ApkName = [System.IO.Path]::GetFileName(([uri]$script:ApkUrl).AbsolutePath)
             if ($meta.versionName) { $script:ApkVersion = "$($meta.versionName)".Trim() }
             if ($meta.sha256) { $script:ApkSha256 = "$($meta.sha256)".Trim().ToLowerInvariant() }
+            return $true
         }
     } catch {}
+    return $false
 }
 
 function Test-ApkSha256 {
@@ -743,7 +737,13 @@ function Ensure-Apk {
         return $true
     }
 
-    Fetch-LatestApkMeta
+    if ($script:IsDryRun) { return $true }
+
+    if (-not (Fetch-LatestApkMeta) -or [string]::IsNullOrWhiteSpace($script:ApkUrl) -or [string]::IsNullOrWhiteSpace($script:ApkName)) {
+        Write-UiErr "Không đọc được version.json từ $($script:BaseUrl)/version.json"
+        return $false
+    }
+
     $cacheFile = Join-Path $script:CacheDir $script:ApkName
     $verLabel = if ($script:ApkVersion) { " (v$($script:ApkVersion))" } else { "" }
 
@@ -753,8 +753,6 @@ function Ensure-Apk {
             return $true
         }
     }
-
-    if ($script:IsDryRun) { return $true }
 
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $tmpFile = "$cacheFile.tmp"
@@ -767,23 +765,6 @@ function Ensure-Apk {
         }
     } catch {}
     Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
-
-    if ($script:ApkName -ne "app-release.apk") {
-        Write-UiWarn "Tải $($script:ApkName) lỗi, chuyển fallback sang app-release.apk..."
-        $script:ApkName = "app-release.apk"
-        $script:ApkUrl = "$($script:BaseUrl)/app-release.apk"
-        $script:ApkSha256 = ""
-        $cacheFile = Join-Path $script:CacheDir $script:ApkName
-        $tmpFile = "$cacheFile.tmp"
-        try {
-            Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$($script:ApkUrl)?t=$ts" -OutFile $tmpFile -ErrorAction Stop
-            if ((Test-Path $tmpFile) -and ((Get-Item $tmpFile).Length -ge 1000000)) {
-                Move-Item -Path $tmpFile -Destination $cacheFile -Force
-                return $true
-            }
-        } catch {}
-        Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
-    }
     return $false
 }
 
@@ -842,7 +823,8 @@ function Invoke-ExecuteInstall {
 
     Set-R1Progress 15 "Tìm & chuẩn bị APK mới nhất"
     if (-not (Ensure-Apk -ForceFresh $false)) {
-        Write-UiErr "Không tìm thấy/tải được $($script:ApkName)."
+        $label = if ($script:ApkName) { $script:ApkName } else { "APK từ version.json" }
+        Write-UiErr "Không tìm thấy/tải được $label."
         return $false
     }
 
@@ -960,7 +942,8 @@ function Invoke-ApInstall {
     Write-UiGuide "Chuẩn bị APK mới nhất (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
     Set-R1Progress 20 "Kiểm tra/tải sẵn APK mới nhất"
     if (-not (Ensure-Apk -ForceFresh $false)) {
-        Write-UiErr "Không có/tải được $($script:ApkName)."
+        $label = if ($script:ApkName) { $script:ApkName } else { "APK từ version.json" }
+        Write-UiErr "Không có/tải được $label."
         return
     }
     Complete-R1Progress

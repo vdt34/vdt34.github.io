@@ -6,7 +6,6 @@
     "size": 4897398,
     "date": "2026-12-27",
     "changelog": [
-        "Khôi phục nút bấm vật lý trên đỉnh loa (gỡ nhánh evdev chặn KeyEvent 275, giữ tự động focus MainActivity)",
         "Cải thiện Zing MP3 tự động fallback sang YouTube (chuyển ngay bài VIP, thử tối đa 3 ứng viên YouTube)",
         "Sửa triệt để lỗi chat Web Xiaozhi bị lặp thêm dòng MIC (chặn gói STT vọng lại sau khi gửi text)",
         "Sửa triệt để badge đỏ số 1 mục Cập nhật phần mềm (đổi cache-buster CSS/JS và đồng bộ style.display)",

@@ -1,7 +1,7 @@
 #!/bin/sh
 # =================================================================
 # BỘ CÀI ĐẶT PHICOMM R1 - iSH (iPhone)
-# Tự chọn APK mới nhất: Local semver -> version.json -> app-release.apk
+# Tự chọn APK mới nhất: Local semver (r1-ai-v2-*.apk) -> version.json
 # URL gốc: https://vdt34.github.io/r1-ai-v2/
 # =================================================================
 
@@ -22,7 +22,7 @@ fi
 
 CACHE_DIR="/tmp/r1_cache"
 BASE_URL="${NABU_R1_BASE:-https://vdt34.github.io/r1-ai-v2}"
-APK_NAME="app-release.apk"
+APK_NAME=""
 APK_URL=""
 APK_VERSION=""
 APK_SHA256=""
@@ -662,7 +662,7 @@ select_target_speaker() {
 }
 
 # ------------------------------------------------------------------------------
-# 5. APK (LOCAL SEMVER -> VERSION.JSON -> APP-RELEASE.APK) & ADB
+# 5. APK (LOCAL SEMVER -> VERSION.JSON) & ADB
 # ------------------------------------------------------------------------------
 semver_key_from_name() {
     sk_base=$(basename -- "$1" 2>/dev/null || echo "$1")
@@ -694,34 +694,21 @@ find_local_apk() {
         printf '%s' "$best_ver_path"
         return 0
     fi
-
-    for cand in \
-        "$bat_dir/app-release.apk" \
-        "$SCRIPT_DIR/app-release.apk" \
-        "$cwd_dir/app-release.apk"
-    do
-        [ -n "$cand" ] && [ -s "$cand" ] || continue
-        f_size=$(wc -c < "$cand" 2>/dev/null || echo 0)
-        if [ "$f_size" -ge 1000000 ] 2>/dev/null; then
-            printf '%s' "$cand"
-            return 0
-        fi
-    done
     return 1
 }
 
 fetch_latest_apk_meta() {
-    APK_NAME="app-release.apk"
-    APK_URL="${BASE_URL%/}/app-release.apk"
+    APK_NAME=""
+    APK_URL=""
     APK_VERSION=""
     APK_SHA256=""
 
     [ "$R1_DRYRUN" = "1" ] && return 0
-    command -v curl >/dev/null 2>&1 || return 0
+    command -v curl >/dev/null 2>&1 || return 1
 
     meta_ts=$(date +%s 2>/dev/null || echo 1)
     meta_json=$(curl -k -fsSL --connect-timeout 8 --max-time 15 "${BASE_URL%/}/version.json?t=$meta_ts" 2>/dev/null || true)
-    [ -z "$meta_json" ] && return 0
+    [ -z "$meta_json" ] && return 1
 
     m_url=$(json_get_str "$meta_json" "url")
     m_ver=$(json_get_str "$meta_json" "versionName")
@@ -732,8 +719,10 @@ fetch_latest_apk_meta() {
             APK_NAME=$(basename -- "$m_url")
             APK_VERSION="$m_ver"
             APK_SHA256=$(printf '%s' "$m_sha" | tr '[:upper:]' '[:lower:]')
+            return 0
             ;;
     esac
+    return 1
 }
 
 verify_apk_sha256() {
@@ -758,7 +747,13 @@ ensure_apk() {
         return 0
     fi
 
-    fetch_latest_apk_meta
+    [ "$R1_DRYRUN" = "1" ] && return 0
+
+    if ! fetch_latest_apk_meta || [ -z "$APK_URL" ] || [ -z "$APK_NAME" ]; then
+        ui_err "Không đọc được version.json từ ${BASE_URL%/}/version.json"
+        return 1
+    fi
+
     cache_file="$CACHE_DIR/$APK_NAME"
     ver_label=""
     [ -n "$APK_VERSION" ] && ver_label=" (v$APK_VERSION)"
@@ -770,8 +765,6 @@ ensure_apk() {
         fi
     fi
 
-    [ "$R1_DRYRUN" = "1" ] && return 0
-
     TS=$(date +%s 2>/dev/null || echo 1)
     ui_guide "Không có local, tải $APK_NAME$ver_label từ $APK_URL"
     if curl -k -fsSL --connect-timeout 20 --max-time 120 -o "$cache_file.tmp" "$APK_URL?t=$TS" 2>/dev/null; then
@@ -781,22 +774,6 @@ ensure_apk() {
         fi
     fi
     rm -f "$cache_file.tmp" 2>/dev/null || true
-
-    # Fallback sang app-release.apk nếu URL theo version lỗi
-    if [ "$APK_NAME" != "app-release.apk" ]; then
-        ui_warn "Tải $APK_NAME lỗi, chuyển fallback sang app-release.apk..."
-        APK_NAME="app-release.apk"
-        APK_URL="${BASE_URL%/}/app-release.apk"
-        APK_SHA256=""
-        cache_file="$CACHE_DIR/$APK_NAME"
-        if curl -k -fsSL --connect-timeout 20 --max-time 120 -o "$cache_file.tmp" "$APK_URL?t=$TS" 2>/dev/null; then
-            if [ "$(wc -c < "$cache_file.tmp" 2>/dev/null || echo 0)" -ge 1000000 ]; then
-                mv -f "$cache_file.tmp" "$cache_file"
-                return 0
-            fi
-        fi
-        rm -f "$cache_file.tmp" 2>/dev/null || true
-    fi
     return 1
 }
 
@@ -886,7 +863,7 @@ do_execute_install() {
     ensure_adb || return 1
 
     set_r1_install_progress 15 "Tìm & chuẩn bị APK mới nhất"
-    ensure_apk 0 || { ui_err "Không tìm thấy/tải được $APK_NAME."; return 1; }
+    ensure_apk 0 || { ui_err "Không tìm thấy/tải được ${APK_NAME:-APK từ version.json}."; return 1; }
 
     set_r1_install_progress 30 "Kết nối ADB $SERIAL"
     robust_adb_connect "$SERIAL" "$target_ip" || { ui_err "Không kết nối được ADB tới $SERIAL."; return 1; }
@@ -990,7 +967,7 @@ run_ap_install() {
     clear_run_screen
     ui_guide "Chuẩn bị APK mới nhất (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
     set_r1_install_progress 20 "Kiểm tra/tải sẵn APK mới nhất"
-    ensure_apk 0 || { ui_err "Không có/tải được $APK_NAME."; return 1; }
+    ensure_apk 0 || { ui_err "Không có/tải được ${APK_NAME:-APK từ version.json}."; return 1; }
     complete_r1_install_progress
     read_r1_input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi của Loa: " "" >/dev/null || true
     echo ""
