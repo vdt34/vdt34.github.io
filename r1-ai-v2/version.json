@@ -1,15 +1,15 @@
 {
-    "versionCode": 10,
-    "versionName": "1.0.5",
-    "url": "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.5.apk",
-    "sha256": "c2f2c6d8692c1f0cbf780db4625ed83a35891fc586ea03767bd06144980e1920",
-    "size": 4897385,
+    "versionCode": 11,
+    "versionName": "1.0.6",
+    "url": "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.6.apk",
+    "sha256": "8de1d741452d447ad2f6016e9ae1e0b719fd9a252d678bc7c2cd4db5a189ee53",
+    "size": 4897398,
     "date": "2026-12-27",
     "changelog": [
-        "Sửa triệt để lỗi crash native (SIGABRT) khi phát Zing MP3 và YouTube fallback trên Android 5.1.1 (hạ Conscrypt 2.5.3 -> 2.5.2, đồng bộ NetworkClient cho AI Brain)",
-        "Sửa lỗi VAD bị kẹt mở 60 giây trong phòng yên tĩnh và lỗi mic kẹt ngắt câu trả lời của Gemini Live (tách VAD trước AGC, sàn giọng nói thích nghi, tự dừng mic khi đổi AI/gửi chat Web)",
-        "Sửa nút bấm vật lý trên đỉnh loa hoạt động ổn định sau boot/OTA/khởi động lại (bổ sung đọc evdev /dev/input/event0 và tự giữ focus MainActivity)",
-        "Tắt tiếng bíp trùng khi đánh thức Okay Nabu, tối ưu mic gain phần mềm cho mảng 4-mic RK_MA4, bỏ file thừa gtcrn.onnx (giảm ~350 KB APK)",
-        "Sửa lỗi badge đỏ số 1 luôn hiện ở mục Cập nhật phần mềm, tự khôi phục LED sau 4 giây test màu, và khử trùng tin nhắn chat Web Xiaozhi"
+        "Khôi phục nút bấm vật lý trên đỉnh loa (gỡ nhánh evdev chặn KeyEvent 275, giữ tự động focus MainActivity)",
+        "Cải thiện Zing MP3 tự động fallback sang YouTube (chuyển ngay bài VIP, thử tối đa 3 ứng viên YouTube)",
+        "Sửa triệt để lỗi chat Web Xiaozhi bị lặp thêm dòng MIC (chặn gói STT vọng lại sau khi gửi text)",
+        "Sửa triệt để badge đỏ số 1 mục Cập nhật phần mềm (đổi cache-buster CSS/JS và đồng bộ style.display)",
+        "Mở Hàng đợi phát nhạc từ mọi tab và tự động thu gọn mọi khung/trang con (Hàng đợi, EQ, Kết nối, Đèn, Mic, Telegram, System) khi bấm ra ngoài"
     ]
 }
