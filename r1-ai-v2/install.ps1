@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Ip = "",
     [switch]$Yes,
     [switch]$DryRun,

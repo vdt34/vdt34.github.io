@@ -1,12 +1,12 @@
 {
-    "versionCode":  12,
-    "versionName":  "1.0.7",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.7.apk",
-    "sha256":  "43f3b71237714edda3b3c71cbee394b29986effd4fd0d2a7cd33a1b566cc74e8",
-    "size":  4906163,
-    "date":  "2026-12-27",
+    "versionCode":  13,
+    "versionName":  "1.0.8",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.8.apk",
+    "sha256":  "c0aa2fa2cc99c41082244e219bca04d3499ddb40def4a92ce2bfa2e0366ef044",
+    "size":  4913647,
+    "date":  "2026-12-28",
     "changelog":  [
-                      "Tối ưu Gemini Live/Flash (tải đủ danh sách model, tự động fallback khi lỗi/hết quota, tắt mặc định Google Search)",
-                      "Nâng cấp Media \u0026 Hệ thống (Shuffle/Repeat, Playlist, Kịch bản 1 chạm, Sao lưu/Khôi phục, giới hạn âm lượng đêm)"
+                      "Sửa hụt âm đầu câu Gemini/Xiaozhi, nâng cấp prompt tiếng Việt và tự động OTA có kiểm tra chữ ký/rollback",
+                      "Tối ưu Hàng đợi nhạc (mở 1 bài không dồn bài cũ, thêm + Hàng đợi cho DLNA) và trình phát thu gọn có Xáo trộn/Lặp lại/Danh sách"
                   ]
 }
