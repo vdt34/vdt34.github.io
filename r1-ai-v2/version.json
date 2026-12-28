@@ -2,11 +2,11 @@
     "versionCode":  14,
     "versionName":  "1.0.9",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.9.apk",
-    "sha256":  "47bd1deb420a5542c93c187dcc1fe60173b6cc250f9163fd3c5d4b21734138c5",
-    "size":  5096639,
+    "sha256":  "5c85b8dcafc1bf0a1f038b235db9039fde7b1d11e25ba4c2b8728cc0ad922fd1",
+    "size":  5075593,
     "date":  "2026-12-28",
     "changelog":  [
                       "Tích hợp bộ giải mã FLAC native (libflacJNI) giúp phát nhạc FLAC có âm thanh trên Android 5.1.1",
-                      "Bổ sung cấu hình R8/ProGuard cho Media3 FLAC JNI, chạy ổn định khi phát FLAC qua Zing và DLNA"
+                      "Sửa lỗi tự động cài đặt OTA trên Android 5.1.1, kiểm tra bản mới mỗi 30 phút và tối ưu tắt log bản release"
                   ]
 }
