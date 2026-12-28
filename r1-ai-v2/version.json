@@ -1,12 +1,11 @@
 {
-    "versionCode":  14,
-    "versionName":  "1.0.9",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.9.apk",
-    "sha256":  "5c85b8dcafc1bf0a1f038b235db9039fde7b1d11e25ba4c2b8728cc0ad922fd1",
-    "size":  5075593,
+    "versionCode":  15,
+    "versionName":  "1.0.10",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.10.apk",
+    "sha256":  "97a87f39e4b5e3f1d5e44e5c7f2dd3784305afac7adc43bd48d21572419c4689",
+    "size":  5078917,
     "date":  "2026-12-28",
     "changelog":  [
-                      "Tích hợp bộ giải mã FLAC native (libflacJNI) giúp phát nhạc FLAC có âm thanh trên Android 5.1.1",
-                      "Sửa lỗi tự động cài đặt OTA trên Android 5.1.1, kiểm tra bản mới mỗi 30 phút và tối ưu tắt log bản release"
+                      "Thêm quản lý mạng Wi-Fi đã lưu trên WebUI (xem danh sách, kết nối nhanh và quên mạng)"
                   ]
 }
