@@ -1,12 +1,12 @@
 {
-    "versionCode":  13,
-    "versionName":  "1.0.8",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.8.apk",
-    "sha256":  "c0aa2fa2cc99c41082244e219bca04d3499ddb40def4a92ce2bfa2e0366ef044",
-    "size":  4913647,
+    "versionCode":  14,
+    "versionName":  "1.0.9",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.9.apk",
+    "sha256":  "47bd1deb420a5542c93c187dcc1fe60173b6cc250f9163fd3c5d4b21734138c5",
+    "size":  5096639,
     "date":  "2026-12-28",
     "changelog":  [
-                      "Sửa hụt âm đầu câu Gemini/Xiaozhi, nâng cấp prompt tiếng Việt và tự động OTA có kiểm tra chữ ký/rollback",
-                      "Tối ưu Hàng đợi nhạc (mở 1 bài không dồn bài cũ, thêm + Hàng đợi cho DLNA) và trình phát thu gọn có Xáo trộn/Lặp lại/Danh sách"
+                      "Tích hợp bộ giải mã FLAC native (libflacJNI) giúp phát nhạc FLAC có âm thanh trên Android 5.1.1",
+                      "Bổ sung cấu hình R8/ProGuard cho Media3 FLAC JNI, chạy ổn định khi phát FLAC qua Zing và DLNA"
                   ]
 }
