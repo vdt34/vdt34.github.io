@@ -1,11 +1,12 @@
 {
-    "versionCode":  15,
-    "versionName":  "1.0.10",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.10.apk",
-    "sha256":  "97a87f39e4b5e3f1d5e44e5c7f2dd3784305afac7adc43bd48d21572419c4689",
-    "size":  5078917,
-    "date":  "2026-12-28",
+    "versionCode":  16,
+    "versionName":  "1.0.11",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.11.apk",
+    "sha256":  "3edfd53b44c34905a3630cb8a1a677aed52dd093482cc44356e4771fe6a9d05f",
+    "size":  6175986,
+    "date":  "2026-12-29",
     "changelog":  [
-                      "Thêm quản lý mạng Wi-Fi đã lưu trên WebUI (xem danh sách, kết nối nhanh và quên mạng)"
+                      "Thêm Truy cập từ xa (Rust Rathole), tối ưu WebUI Halo Glow \u0026 trình phát thu gọn",
+                      "Bổ sung MCP Lịch Âm Việt Nam, VOV Radio, hẹn giờ tắt nhạc và hướng dẫn sử dụng"
                   ]
 }
