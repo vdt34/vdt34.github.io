@@ -2,10 +2,10 @@
     "versionCode":  20,
     "versionName":  "1.0.15",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.15.apk",
-    "sha256":  "112dbd2eeee655ac3a177eb9897dc852b14775d5b5afce72edbe19e758cbacac",
-    "size":  5623201,
+    "sha256":  "465c936131bbcc29e15defaa04d4312ccfcb44a79e9aa10aa9a61a49a26e3e27",
+    "size":  5623115,
     "date":  "2026-12-30",
     "changelog":  [
-                      "Dọn code Edge TTS thừa, sửa chuẩn hóa Markdown nhiều dòng và thêm Custom TTS Server cho Gemini Flash"
+                      "Dọn Edge TTS thừa, thêm Custom TTS cho Gemini Flash và sửa lỗi reboot trên Android 5.1.1"
                   ]
 }
