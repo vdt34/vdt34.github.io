@@ -1,11 +1,11 @@
 {
-    "versionCode":  19,
-    "versionName":  "1.0.14",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.14.apk",
-    "sha256":  "2f2ef246b5002139aa8bbf7023afba6774e7b0b1f718d8203ee24c17b564d2a4",
-    "size":  5620802,
+    "versionCode":  20,
+    "versionName":  "1.0.15",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.15.apk",
+    "sha256":  "112dbd2eeee655ac3a177eb9897dc852b14775d5b5afce72edbe19e758cbacac",
+    "size":  5623201,
     "date":  "2026-12-30",
     "changelog":  [
-                      "Sửa chuẩn hóa TTS tiếng Việt (số năm, ký tự ẩn \u0026 khoảng trắng RSS) trên nhánh Xiaozhi"
+                      "Dọn code Edge TTS thừa, sửa chuẩn hóa Markdown nhiều dòng và thêm Custom TTS Server cho Gemini Flash"
                   ]
 }
