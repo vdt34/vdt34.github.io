@@ -1,12 +1,11 @@
 {
-    "versionCode":  18,
-    "versionName":  "1.0.13",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.13.apk",
-    "sha256":  "675820205ed240c7e76434db0c18369a679d474ba9665d090ddb816894dc9b5d",
-    "size":  5620308,
+    "versionCode":  19,
+    "versionName":  "1.0.14",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.14.apk",
+    "sha256":  "2f2ef246b5002139aa8bbf7023afba6774e7b0b1f718d8203ee24c17b564d2a4",
+    "size":  5620802,
     "date":  "2026-12-30",
     "changelog":  [
-                      "Chuyển DSP lọc ồn mic, VAD và Wake Word (Okay Nabu / Hey Google) sang Rust native siêu nhẹ",
-                      "Dự báo thời tiết 1-7 ngày, sửa định vị loa và tinh gọn giao diện tab Voice"
+                      "Sửa chuẩn hóa TTS tiếng Việt (số năm, ký tự ẩn \u0026 khoảng trắng RSS) trên nhánh Xiaozhi"
                   ]
 }
