@@ -1,12 +1,12 @@
 {
-    "versionCode":  22,
-    "versionName":  "1.0.17",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.17.apk",
-    "sha256":  "7702bb32e4eb5503d8b8fd2877668443f45e86fd7a1911171485541e212573ea",
-    "size":  5677232,
+    "versionCode":  23,
+    "versionName":  "1.0.18",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.18.apk",
+    "sha256":  "7919889db8b4649c9632014f13ec113a132e8454203145a1c3816f6fb930e754",
+    "size":  6140497,
     "date":  "2026-12-31",
     "changelog":  [
-                      "Thêm thanh chỉnh tốc độ hiệu ứng đèn LED (10%–200%) trong Rust Engine",
-                      "Nâng cấp Media Player chính \u0026 thu gọn: thanh tua full-width, nút Stop đỏ tách riêng và khay âm lượng ẩn/hiện"
+                      "Bảo mật APK Mức 1+2 (R8 làm phẳng, mã hóa WebUI ChaCha20 bằng Rust, chống repack); tối ưu Media Player \u0026 nền full-screen PWA",
+                      "Rathole chạy 24/7, sửa backup tải file ổn định trên PWA và chuẩn hóa câu đọc TTS tiếng Việt (giá vàng, xăng dầu, xổ số, thời tiết, tin tức)"
                   ]
 }
