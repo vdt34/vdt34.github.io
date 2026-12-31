@@ -1,12 +1,12 @@
 {
-    "versionCode":  21,
-    "versionName":  "1.0.16",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.16.apk",
-    "sha256":  "b7eeca7587d06b172cbc15b6176ab6bb4b131083539314b75f16a30604e765d0",
-    "size":  5674927,
+    "versionCode":  22,
+    "versionName":  "1.0.17",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.17.apk",
+    "sha256":  "7702bb32e4eb5503d8b8fd2877668443f45e86fd7a1911171485541e212573ea",
+    "size":  5677232,
     "date":  "2026-12-31",
     "changelog":  [
-                      "Chuyển LED 30 FPS, Visualizer, Stereo \u0026 đóng gói PCM sang Rust; sửa LED theo nhạc \u0026 đèn wake tức thì",
-                      "Tìm nhạc 40 bài, khôi phục hàng đợi nhiều bài, khóa khung WebUI chống hở nền \u0026 hỗ trợ PWA toàn màn hình"
+                      "Thêm thanh chỉnh tốc độ hiệu ứng đèn LED (10%–200%) trong Rust Engine",
+                      "Nâng cấp Media Player chính \u0026 thu gọn: thanh tua full-width, nút Stop đỏ tách riêng và khay âm lượng ẩn/hiện"
                   ]
 }
