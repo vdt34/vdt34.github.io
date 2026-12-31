@@ -2,11 +2,11 @@
     "versionCode":  23,
     "versionName":  "1.0.18",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.18.apk",
-    "sha256":  "7919889db8b4649c9632014f13ec113a132e8454203145a1c3816f6fb930e754",
-    "size":  6140497,
+    "sha256":  "a09f76d5000de3af970d66eaf92f606601ded362ebc2399acc0e4fed59b5dd87",
+    "size":  6141192,
     "date":  "2026-12-31",
     "changelog":  [
-                      "Bảo mật APK Mức 1+2 (R8 làm phẳng, mã hóa WebUI ChaCha20 bằng Rust, chống repack); tối ưu Media Player \u0026 nền full-screen PWA",
-                      "Rathole chạy 24/7, sửa backup tải file ổn định trên PWA và chuẩn hóa câu đọc TTS tiếng Việt (giá vàng, xăng dầu, xổ số, thời tiết, tin tức)"
+                      "Bảo mật APK Mức 1+2 (R8 làm phẳng, mã hóa WebUI ChaCha20 bằng Rust, chống repack); tối ưu Media Player, ảnh nền album mờ \u0026 iOS PWA full-screen",
+                      "Rathole chạy 24/7, sửa backup tải file ổn định trên PWA, chuẩn hóa TTS tiếng Việt \u0026 căn chỉnh giãn nút điều khiển + khung mic"
                   ]
 }
