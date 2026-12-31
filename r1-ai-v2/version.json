@@ -1,11 +1,12 @@
 {
-    "versionCode":  20,
-    "versionName":  "1.0.15",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.15.apk",
-    "sha256":  "465c936131bbcc29e15defaa04d4312ccfcb44a79e9aa10aa9a61a49a26e3e27",
-    "size":  5623115,
-    "date":  "2026-12-30",
+    "versionCode":  21,
+    "versionName":  "1.0.16",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.16.apk",
+    "sha256":  "b7eeca7587d06b172cbc15b6176ab6bb4b131083539314b75f16a30604e765d0",
+    "size":  5674927,
+    "date":  "2026-12-31",
     "changelog":  [
-                      "Dọn Edge TTS thừa, thêm Custom TTS cho Gemini Flash và sửa lỗi reboot trên Android 5.1.1"
+                      "Chuyển LED 30 FPS, Visualizer, Stereo \u0026 đóng gói PCM sang Rust; sửa LED theo nhạc \u0026 đèn wake tức thì",
+                      "Tìm nhạc 40 bài, khôi phục hàng đợi nhiều bài, khóa khung WebUI chống hở nền \u0026 hỗ trợ PWA toàn màn hình"
                   ]
 }
