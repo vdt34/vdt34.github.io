@@ -2,11 +2,11 @@
     "versionCode":  23,
     "versionName":  "1.0.18",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.18.apk",
-    "sha256":  "1c22af6188062eb3369f33377010563d7c0d8de8c92d299dba994f5a233ab5cd",
-    "size":  6152499,
+    "sha256":  "f557b6f008c999393e5e034653a14ffe94a12c6f1e185d5e6bc65a2b84f78d0d",
+    "size":  6152989,
     "date":  "2027-01-01",
     "changelog":  [
-                      "Thêm vuốt ngang kiểu iPhone chuyển 4 tab chính \u0026 vuốt lùi trang con trong System (đồng bộ history/popstate)",
-                      "Xoá animation fade cũ .ios-view gây nháy, nhớ vị trí cuộn System \u0026 tối ưu độ mượt vuốt trên iOS"
+                      "Sửa lỗi kẹt cờ vuốt lùi trong System khiến không vuốt chuyển sang tab khác được sau vài lần thao tác",
+                      "Bổ sung nhận diện đúng modal .chat-modal-backdrop/.chat-modal-card để tránh vuốt nhầm khi mở hộp thoại"
                   ]
 }
