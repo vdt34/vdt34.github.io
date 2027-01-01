@@ -6,7 +6,7 @@
 # 3. Neu khong co san, tu dong tai ban moi nhat tu GitHub.
 # =====================================================================
 
-NABU_R1_BASE="${NABU_R1_BASE:-https://vdt34.github.io/r1}"
+NABU_R1_BASE="${NABU_R1_BASE:-https://vdt34.github.io/r1-ai-v2}"
 export NABU_R1_BASE
 
 R1_BAT_DIR=$(cd "$(dirname -- "$0")" 2>/dev/null && pwd)

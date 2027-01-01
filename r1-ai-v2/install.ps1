@@ -51,6 +51,8 @@ $script:ApkName = ""
 $script:ApkUrl = ""
 $script:ApkVersion = ""
 $script:ApkSha256 = ""
+$script:PreparedApkPath = ""
+$script:PreparedApkName = ""
 $script:OtaWifiSsid = ""
 $script:OtaWifiPass = ""
 $script:OtaWifiSecure = "WPA"
@@ -324,12 +326,24 @@ function Invoke-RobustAdbConnect {
 }
 
 # ------------------------------------------------------------------------------
-# 3. CẤU HÌNH WIFI (8081 / 8989 / 8089)
+# 3. CẤU HÌNH WIFI (r1-ai-v2 /api/wifi/connect -> fallback /api/configwifi)
 # ------------------------------------------------------------------------------
 function Send-WifiConfig {
     param([string]$TargetIp, [string]$Ssid, [string]$Password, [string]$Secure = "WPA")
     if ($script:IsDryRun) { return $true }
 
+    # Ưu tiên API của r1-ai-v2 trên cổng 8081: POST /api/wifi/connect
+    if (Test-R1TcpPort -HostIp $TargetIp -Port 8081 -TimeoutMs 1500) {
+        try {
+            $v2Body = @{ ssid = $Ssid; password = $Password } | ConvertTo-Json -Compress
+            $resp = Invoke-RestMethod -Uri "http://${TargetIp}:8081/api/wifi/connect" -Method Post -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($v2Body)) -TimeoutSec 6 -ErrorAction Stop
+            if ($resp -and ($resp.ok -eq $true -or "$resp" -match '"ok"\s*:\s*true')) {
+                return $true
+            }
+        } catch {}
+    }
+
+    # Fallback cho loa ROM gốc / bản cũ: POST /api/configwifi
     $payloadObj = @{
         ssid     = $Ssid
         secure   = $Secure
@@ -403,9 +417,14 @@ function Invoke-WifiConfig {
     }
 
     Set-R1Progress 65 "Gửi cấu hình WiFi -> $ssid"
-    [void](Send-WifiConfig -TargetIp "192.168.43.1" -Ssid $ssid -Password $pass -Secure $secure)
-    Set-R1Progress 100 "Hoàn tất"
-    Write-UiOk "Đã gửi WiFi '$ssid' tới loa."
+    if (Send-WifiConfig -TargetIp "192.168.43.1" -Ssid $ssid -Password $pass -Secure $secure) {
+        Set-R1Progress 100 "Hoàn tất"
+        Write-UiOk "Đã gửi WiFi '$ssid' tới loa."
+    } else {
+        Complete-R1Progress
+        Write-UiErr "Không gửi được WiFi '$ssid' tới 192.168.43.1 (kiểm tra đang nối WiFi loa hoặc mở http://192.168.43.1:8081 để nhập tay)."
+        return $false
+    }
 
     if ($Mode -eq 2 -or $script:AssumeYes -or $script:IsDryRun) {
         return $true
@@ -478,9 +497,24 @@ function Probe-SpeakerInfo {
                 if ($d.osVersion)  { $spOs = "$($d.osVersion)".Trim() }
                 if ($d.appVersion) { $spAppVer = "$($d.appVersion)".Trim() }
                 if ($d.deviceId)   { $spMac = "$($d.deviceId)".Trim() }
-                if ($d.uptime)     { $spUptime = "$($d.uptime)".Trim() }
-                if ($d.ramFree)    { $spRam = "$($d.ramFree)".Trim() }
-                if ($d.cpuTemp)    { $spTemp = "$($d.cpuTemp)".Trim() }
+                if ($d.uptime) {
+                    $spUptime = "$($d.uptime)".Trim()
+                } elseif ($null -ne $d.uptimeSec) {
+                    $upSec = [long]$d.uptimeSec
+                    $upH = [math]::Floor($upSec / 3600)
+                    $upM = [math]::Floor(($upSec % 3600) / 60)
+                    $spUptime = if ($upH -gt 0) { "${upH}h ${upM}m" } else { "${upM}m" }
+                }
+                if ($d.ramFree) {
+                    $spRam = "$($d.ramFree)".Trim()
+                } elseif ($null -ne $d.ramFreeMb) {
+                    $spRam = "$($d.ramFreeMb) MB"
+                }
+                if ($d.cpuTemp) {
+                    $spTemp = "$($d.cpuTemp)".Trim()
+                } elseif ($null -ne $d.cpuTempC -and "$($d.cpuTempC)" -ne "") {
+                    $spTemp = "$($d.cpuTempC)°C"
+                }
             }
         } catch {}
     }
@@ -690,6 +724,22 @@ function Find-LocalApk {
     return $bestPath
 }
 
+function Find-CachedApk {
+    if (-not (Test-Path $script:CacheDir)) { return "" }
+    $bestPath = ""
+    $bestKey = 0L
+    Get-ChildItem -Path $script:CacheDir -Filter "r1-ai-v2-*.apk" -File -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.Length -ge 1000000) {
+            $k = Get-SemverKey -FileName $_.Name
+            if ($k -gt $bestKey) {
+                $bestKey = $k
+                $bestPath = $_.FullName
+            }
+        }
+    }
+    return $bestPath
+}
+
 function Fetch-LatestApkMeta {
     $script:ApkName = ""
     $script:ApkUrl = ""
@@ -723,47 +773,134 @@ function Test-ApkSha256 {
 }
 
 function Ensure-Apk {
-    param([bool]$ForceFresh = $false)
+    param(
+        [ValidateSet("online", "prepare", "offline")]
+        [string]$Mode = "online"
+    )
     New-Item -ItemType Directory -Force -Path $script:CacheDir | Out-Null
 
+    # Chế độ OFFLINE (AP Mode bước 2): tuyệt đối không gọi version.json
+    if ($Mode -eq "offline") {
+        if (-not [string]::IsNullOrEmpty($script:PreparedApkPath) -and (Test-Path $script:PreparedApkPath) -and ((Get-Item $script:PreparedApkPath).Length -ge 1000000)) {
+            $script:ApkName = [System.IO.Path]::GetFileName($script:PreparedApkPath)
+            Write-UiOk "Dùng APK đã tải sẵn (AP offline): $($script:ApkName)"
+            return $true
+        }
+        $localApk = Find-LocalApk
+        if (-not [string]::IsNullOrEmpty($localApk)) {
+            $script:ApkName = [System.IO.Path]::GetFileName($localApk)
+            $cacheFile = Join-Path $script:CacheDir $script:ApkName
+            if ($localApk -ne $cacheFile) {
+                Copy-Item -Path $localApk -Destination $cacheFile -Force
+            }
+            $script:PreparedApkPath = $cacheFile
+            $script:PreparedApkName = $script:ApkName
+            Write-UiOk "Dùng APK local (AP offline): $($script:ApkName) ($localApk)"
+            return $true
+        }
+        $cachedApk = Find-CachedApk
+        if (-not [string]::IsNullOrEmpty($cachedApk)) {
+            $script:ApkName = [System.IO.Path]::GetFileName($cachedApk)
+            $script:PreparedApkPath = $cachedApk
+            $script:PreparedApkName = $script:ApkName
+            Write-UiOk "Dùng APK cache (AP offline): $($script:ApkName)"
+            return $true
+        }
+        if ($script:IsDryRun) { return $true }
+        Write-UiErr "Chưa có APK local/cache cho chế độ AP (không có Internet)."
+        Write-UiGuide "Hãy kết nối WiFi nhà trước, chọn lại mục [3] để tải sẵn APK rồi mới nối WiFi loa."
+        return $false
+    }
+
+    # Chế độ ONLINE (LAN) / PREPARE (AP bước 1)
     $localApk = Find-LocalApk
     if (-not [string]::IsNullOrEmpty($localApk)) {
-        $script:ApkName = [System.IO.Path]::GetFileName($localApk)
-        $cacheFile = Join-Path $script:CacheDir $script:ApkName
-        if ($localApk -ne $cacheFile) {
-            Copy-Item -Path $localApk -Destination $cacheFile -Force
+        $localName = [System.IO.Path]::GetFileName($localApk)
+        $useLocal = $true
+        if (-not $script:IsDryRun -and (Fetch-LatestApkMeta) -and $script:ApkUrl -and $script:ApkName) {
+            $localKey = Get-SemverKey -FileName $localName
+            $remoteKey = Get-SemverKey -FileName $script:ApkName
+            if ($remoteKey -gt $localKey) {
+                Write-UiWarn "GitHub có bản mới hơn local: $($script:ApkName) (local: $localName)."
+                if (-not $script:AssumeYes) {
+                    $pickSrc = Read-R1Input "Tải $($script:ApkName) từ GitHub thay vì local? [Y/n]: " "y"
+                    if ($pickSrc.ToLower() -notin @("n", "no")) { $useLocal = $false }
+                }
+            } elseif ($remoteKey -eq $localKey -and -not [string]::IsNullOrWhiteSpace($script:ApkSha256) -and -not (Test-ApkSha256 -FilePath $localApk -Expected $script:ApkSha256)) {
+                Write-UiWarn "Cùng tên $localName nhưng SHA-256 khác bản mới nhất trên GitHub."
+                if (-not $script:AssumeYes) {
+                    $pickSrc = Read-R1Input "Tải lại $($script:ApkName) mới nhất từ GitHub? [Y/n]: " "y"
+                    if ($pickSrc.ToLower() -notin @("n", "no")) { $useLocal = $false }
+                }
+            }
         }
-        Write-UiOk "Dùng APK local mới nhất: $($script:ApkName) ($localApk)"
-        return $true
+        if ($useLocal) {
+            $script:ApkName = $localName
+            $cacheFile = Join-Path $script:CacheDir $script:ApkName
+            if ($localApk -ne $cacheFile) {
+                Copy-Item -Path $localApk -Destination $cacheFile -Force
+            }
+            $script:PreparedApkPath = $cacheFile
+            $script:PreparedApkName = $script:ApkName
+            Write-UiOk "Dùng APK local: $($script:ApkName) ($localApk)"
+            return $true
+        }
     }
 
     if ($script:IsDryRun) { return $true }
 
-    if (-not (Fetch-LatestApkMeta) -or [string]::IsNullOrWhiteSpace($script:ApkUrl) -or [string]::IsNullOrWhiteSpace($script:ApkName)) {
-        Write-UiErr "Không đọc được version.json từ $($script:BaseUrl)/version.json"
-        return $false
+    if ([string]::IsNullOrWhiteSpace($script:ApkUrl) -or [string]::IsNullOrWhiteSpace($script:ApkName)) {
+        if (-not (Fetch-LatestApkMeta) -or [string]::IsNullOrWhiteSpace($script:ApkUrl) -or [string]::IsNullOrWhiteSpace($script:ApkName)) {
+            $cachedApk = Find-CachedApk
+            if (-not [string]::IsNullOrEmpty($cachedApk)) {
+                $script:ApkName = [System.IO.Path]::GetFileName($cachedApk)
+                $script:PreparedApkPath = $cachedApk
+                $script:PreparedApkName = $script:ApkName
+                Write-UiWarn "Không đọc được version.json, dùng tạm APK cache: $($script:ApkName)"
+                return $true
+            }
+            Write-UiErr "Không đọc được version.json từ $($script:BaseUrl)/version.json (kiểm tra Internet)."
+            return $false
+        }
     }
 
     $cacheFile = Join-Path $script:CacheDir $script:ApkName
     $verLabel = if ($script:ApkVersion) { " (v$($script:ApkVersion))" } else { "" }
 
-    if (-not $ForceFresh -and (Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -ge 1000000)) {
+    if ((Test-Path $cacheFile) -and ((Get-Item $cacheFile).Length -ge 1000000)) {
         if (Test-ApkSha256 -FilePath $cacheFile -Expected $script:ApkSha256) {
-            Write-UiOk "Dùng APK cache: $($script:ApkName)$verLabel"
+            $script:PreparedApkPath = $cacheFile
+            $script:PreparedApkName = $script:ApkName
+            Write-UiOk "Dùng APK cache khớp SHA-256: $($script:ApkName)$verLabel"
             return $true
         }
+        Write-UiWarn "Cache $($script:ApkName) lệch SHA-256, tải lại bản mới nhất..."
     }
 
     $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $tmpFile = "$cacheFile.tmp"
-    Write-UiGuide "Không có local, tải $($script:ApkName)$verLabel từ $($script:ApkUrl)"
+    Write-UiGuide "Đang tải $($script:ApkName)$verLabel từ $($script:ApkUrl) ..."
     try {
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "$($script:ApkUrl)?t=$ts" -OutFile $tmpFile -ErrorAction Stop
-        if ((Test-Path $tmpFile) -and ((Get-Item $tmpFile).Length -ge 1000000) -and (Test-ApkSha256 -FilePath $tmpFile -Expected $script:ApkSha256)) {
-            Move-Item -Path $tmpFile -Destination $cacheFile -Force
-            return $true
+        if (Test-Path $tmpFile) {
+            $tmpLen = (Get-Item $tmpFile).Length
+            if ($tmpLen -ge 1000000) {
+                if (Test-ApkSha256 -FilePath $tmpFile -Expected $script:ApkSha256) {
+                    Move-Item -Path $tmpFile -Destination $cacheFile -Force
+                    $script:PreparedApkPath = $cacheFile
+                    $script:PreparedApkName = $script:ApkName
+                    Write-UiOk "Đã tải & xác thực SHA-256: $($script:ApkName)$verLabel"
+                    return $true
+                } else {
+                    Write-UiErr "File tải về lệch SHA-256 ($($script:ApkName))."
+                }
+            } else {
+                Write-UiErr "File tải về quá nhỏ ($tmpLen bytes)."
+            }
         }
-    } catch {}
+    } catch {
+        Write-UiErr "Tải $($script:ApkName) thất bại: $($_.Exception.Message)"
+    }
     Remove-Item $tmpFile -Force -ErrorAction SilentlyContinue
     return $false
 }
@@ -813,8 +950,15 @@ function Enable-MainAndWebUi {
 }
 
 function Invoke-ExecuteInstall {
-    param([string]$TargetIp, [int]$CleanMode = 1)
+    param(
+        [string]$TargetIp,
+        [int]$CleanMode = 1,
+        [string]$InstallContext = "auto"
+    )
     $cleanIp = ($TargetIp.Trim() -replace ':5555$', '')
+    if ($InstallContext -eq "auto") {
+        $InstallContext = if ($cleanIp -eq "192.168.43.1") { "ap" } else { "lan" }
+    }
     $serial = "${cleanIp}:5555"
 
     Clear-RunScreen
@@ -822,9 +966,8 @@ function Invoke-ExecuteInstall {
     if (-not (Ensure-Adb)) { return $false }
 
     Set-R1Progress 15 "Tìm & chuẩn bị APK mới nhất"
-    if (-not (Ensure-Apk -ForceFresh $false)) {
-        $label = if ($script:ApkName) { $script:ApkName } else { "APK từ version.json" }
-        Write-UiErr "Không tìm thấy/tải được $label."
+    $apkMode = if ($InstallContext -eq "ap") { "offline" } else { "online" }
+    if (-not (Ensure-Apk -Mode $apkMode)) {
         return $false
     }
 
@@ -836,37 +979,121 @@ function Invoke-ExecuteInstall {
 
     $webuiMsg = "DRY-RUN"
     if (-not $script:IsDryRun) {
-        Set-R1Progress 45 "Cấp quyền hệ thống"
+        $localCacheApk = Join-Path $script:CacheDir $script:ApkName
+        # Đẩy APK lên loa TRƯỚC khi ẩn/gỡ app cũ (tránh mất mạng giữa chừng làm loa trống app)
+        Set-R1Progress 50 "Đẩy $($script:ApkName) -> loa"
+        $pushRes = Invoke-Adb -Arguments "-s `"$serial`" push `"$localCacheApk`" `"$($script:RemoteApk)`"" -TimeoutSec 60
+        if ($pushRes.ExitCode -ne 0) {
+            Write-UiErr "Push APK thất bại ($serial): $($pushRes.StdErr). Chưa thay đổi app trên loa."
+            return $false
+        }
+
+        Set-R1Progress 62 "Cấp quyền hệ thống"
         [void](Invoke-Adb -Arguments "-s `"$serial`" shell settings put secure install_non_market_apps 1" -TimeoutSec 6)
 
         if ($CleanMode -eq 1) {
-            Set-R1Progress 55 "Dọn app hệ thống & app bên thứ 3 cũ"
-            [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip /data/local/tmp/*.apk 2>/dev/null`"" -TimeoutSec 8)
+            Set-R1Progress 70 "Ẩn app Phicomm gốc & gỡ app AI/bên thứ 3 cũ"
+            [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip 2>/dev/null`"" -TimeoutSec 8)
             $hidePkgs = @("player", "ijetty", "airskill", "device", "exceptionreporter", "systemtool", "otaservice", "productiontest", "bugreport")
             foreach ($hp in $hidePkgs) {
-                [void](Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm hide com.phicomm.speaker.$hp" -TimeoutSec 5)
+                [void](Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm hide com.phicomm.speaker.$hp" -TimeoutSec 6)
             }
-            $thirdRes = Invoke-Adb -Arguments "-s `"$serial`" shell pm list packages -3" -TimeoutSec 8
+
+            # Đọc danh sách app bên thứ 3 (retry nếu ADB vừa rớt/timeout sau chuỗi pm hide)
+            $thirdRes = $null
+            $listOk = $false
+            for ($tryList = 1; $tryList -le 2; $tryList++) {
+                $thirdRes = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm list packages -3" -TimeoutSec 15
+                $listCombined = "$($thirdRes.StdOut)`n$($thirdRes.StdErr)"
+                if ($thirdRes.TimedOut -or $listCombined -match 'error: closed|not found|offline') {
+                    [void](Invoke-RobustAdbConnect -Serial $serial -TargetIp $cleanIp)
+                    Start-Sleep -Seconds 1
+                    continue
+                }
+                if ($thirdRes.ExitCode -eq 0) {
+                    $listOk = $true
+                    break
+                }
+                Start-Sleep -Seconds 1
+            }
+
+            $cleanCandidates = New-Object System.Collections.Generic.List[string]
+            if ($listOk) {
+                foreach ($line in ($thirdRes.StdOut -split "`n")) {
+                    if ($line -match '^\s*package:(\S+)') {
+                        $tp = $Matches[1].Trim()
+                        if ($tp -and -not $cleanCandidates.Contains($tp)) {
+                            [void]$cleanCandidates.Add($tp)
+                        }
+                    }
+                }
+            } else {
+                Write-UiWarn "Không đọc được danh sách app bên thứ 3 (/system/bin/pm list packages -3): $($thirdRes.StdErr) $($thirdRes.StdOut)"
+            }
+
+            # Luôn kiểm tra tường minh app AI cũ info.dourok.voicebot (kể cả khi nằm ngoài -3)
+            $vbCheck = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm path info.dourok.voicebot" -TimeoutSec 8
+            if ($vbCheck.StdOut -match 'package:' -and -not $cleanCandidates.Contains("info.dourok.voicebot")) {
+                [void]$cleanCandidates.Add("info.dourok.voicebot")
+            }
+
+            # Gỡ toàn bộ app bên thứ 3 người dùng cài (bất kể app gì), chỉ giữ hệ thống android và $script:PkgName đang cài
             $removedCnt = 0
-            foreach ($line in ($thirdRes.StdOut -split "`n")) {
-                if ($line -match '^package:(.+)$') {
-                    $tp = $Matches[1].Trim()
-                    if (-not $tp -or $tp -like "com.phicomm.*" -or $tp -like "com.android.*" -or $tp -eq "android") { continue }
-                    [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"am force-stop $tp; pm uninstall $tp`"" -TimeoutSec 10)
+            $hiddenCnt = 0
+            $failedPkgs = @()
+            foreach ($tp in $cleanCandidates) {
+                if (-not $tp -or $tp -eq "android" -or $tp -eq $script:PkgName) { continue }
+                [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"am force-stop $tp`"" -TimeoutSec 8)
+                $uRes = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm uninstall $tp" -TimeoutSec 20
+                $uOut = "$($uRes.StdOut)`n$($uRes.StdErr)".Trim()
+                if ($uRes.TimedOut -or $uOut -match 'error: closed|not found|offline') {
+                    [void](Invoke-RobustAdbConnect -Serial $serial -TargetIp $cleanIp)
+                    $uRes = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm uninstall $tp" -TimeoutSec 20
+                    $uOut = "$($uRes.StdOut)`n$($uRes.StdErr)".Trim()
+                }
+                if ($uOut -match 'Success') {
+                    Write-UiOk "Đã gỡ app bên thứ 3: $tp"
                     $removedCnt++
+                } else {
+                    # Fallback nếu uninstall bị từ chối (vd: app hệ thống / device admin): ẩn bằng pm hide
+                    $hRes = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm hide $tp" -TimeoutSec 10
+                    $hOut = "$($hRes.StdOut)`n$($hRes.StdErr)".Trim()
+                    if ($hOut -match 'new hidden state: true|hidden|Success') {
+                        Write-UiOk "Đã ẩn app (pm hide): $tp"
+                        $hiddenCnt++
+                    } else {
+                        Write-UiWarn "Không gỡ/ẩn được $tp (uninstall: $(if ($uOut) { $uOut } else { 'rỗng' }) | hide: $(if ($hOut) { $hOut } else { 'rỗng' }))"
+                        $failedPkgs += $tp
+                    }
                 }
             }
-            if ($removedCnt -gt 0) {
-                Write-UiOk "Đã gỡ $removedCnt app bên thứ 3 cũ."
-            }
-        }
 
-        $localCacheApk = Join-Path $script:CacheDir $script:ApkName
-        Set-R1Progress 70 "Đẩy $($script:ApkName) -> loa"
-        $pushRes = Invoke-Adb -Arguments "-s `"$serial`" push `"$localCacheApk`" `"$($script:RemoteApk)`"" -TimeoutSec 60
-        if ($pushRes.ExitCode -ne 0) {
-            Write-UiErr "Push APK thất bại ($serial): $($pushRes.StdErr)"
-            return $false
+            # Kiểm tra lại sau khi dọn để chắc chắn không còn sót app bên thứ 3 nào
+            $verifyRes = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm list packages -3" -TimeoutSec 15
+            $leftover = @()
+            if (-not $verifyRes.TimedOut -and "$($verifyRes.StdOut)`n$($verifyRes.StdErr)" -notmatch 'error: closed|not found|offline') {
+                foreach ($line in ($verifyRes.StdOut -split "`n")) {
+                    if ($line -match '^\s*package:(\S+)') {
+                        $lp = $Matches[1].Trim()
+                        if (-not $lp -or $lp -eq "android" -or $lp -eq $script:PkgName) { continue }
+                        [void](Invoke-Adb -Arguments "-s `"$serial`" shell `"am force-stop $lp`"" -TimeoutSec 8)
+                        $u2Res = Invoke-Adb -Arguments "-s `"$serial`" shell /system/bin/pm uninstall $lp" -TimeoutSec 20
+                        if ("$($u2Res.StdOut)`n$($u2Res.StdErr)" -match 'Success') {
+                            Write-UiOk "Đã gỡ (lần 2): $lp"
+                            $removedCnt++
+                        } else {
+                            $leftover += $lp
+                        }
+                    }
+                }
+            }
+
+            if ($leftover.Count -gt 0 -or $failedPkgs.Count -gt 0) {
+                $remText = (@($leftover) + @($failedPkgs) | Select-Object -Unique) -join ", "
+                Write-UiWarn "Còn app bên thứ 3 chưa gỡ hết: $remText"
+            } elseif ($listOk) {
+                Write-UiOk "Sạch hoàn toàn app bên thứ 3 (đã gỡ $removedCnt, ẩn $hiddenCnt, còn lại 0)."
+            }
         }
 
         Set-R1Progress 82 "Cài đặt tách nền (pm install -r)"
@@ -894,6 +1121,8 @@ function Invoke-ExecuteInstall {
         }
         Remove-Item -Path $localCacheApk -Force -ErrorAction SilentlyContinue
         Get-ChildItem -Path $script:CacheDir -Filter "*.tmp" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        $script:PreparedApkPath = ""
+        $script:PreparedApkName = ""
     }
 
     Set-R1Progress 100 "Hoàn tất"
@@ -924,42 +1153,41 @@ function Invoke-LanInstall {
     if ([string]::IsNullOrWhiteSpace($targetIp)) { return }
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA $targetIp" -ForegroundColor Yellow
+    Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA $targetIp (LAN)" -ForegroundColor Yellow
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "  1) Cài mới hoàn toàn (Clean Install)"
-    Write-Host "  2) Cập nhật / Nâng cấp (Update)"
+    Write-Host "  1) Cài sạch (Ẩn app Phicomm gốc, gỡ app bên thứ 3 khác)"
+    Write-Host "  2) Cập nhật / Nâng cấp (Giữ nguyên dữ liệu)"
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     $mode = Read-R1Input "Chọn chế độ [1-2, Mặc định: 1]: " "1"
     if ($mode -eq "2") {
-        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 0)
+        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 0 -InstallContext "lan")
     } else {
-        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 1)
+        [void](Invoke-ExecuteInstall -TargetIp $targetIp -CleanMode 1 -InstallContext "lan")
     }
 }
 
 function Invoke-ApInstall {
     Clear-RunScreen
-    Write-UiGuide "Chuẩn bị APK mới nhất (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
-    Set-R1Progress 20 "Kiểm tra/tải sẵn APK mới nhất"
-    if (-not (Ensure-Apk -ForceFresh $false)) {
-        $label = if ($script:ApkName) { $script:ApkName } else { "APK từ version.json" }
-        Write-UiErr "Không có/tải được $label."
+    Write-UiGuide "CHẾ ĐỘ AP (KHÔNG INTERNET) - Bước 1/2: Đảm bảo PC đang có Internet/WiFi nhà để tải sẵn APK."
+    Set-R1Progress 20 "Tải sẵn / kiểm tra APK mới nhất"
+    if (-not (Ensure-Apk -Mode "prepare")) {
         return
     }
     Complete-R1Progress
+    Write-UiGuide "Bước 2/2: Giữ nút đỉnh loa ~6s bật AP, nối WiFi 'Phicomm_R1_xxxx' (sẽ dùng cache offline, KHÔNG gọi GitHub nữa)."
     [void](Read-R1Input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi của Loa: " "")
     Write-Host ""
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     Write-Host "  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA (AP MODE)" -ForegroundColor Yellow
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
-    Write-Host "  1) Cài mới hoàn toàn (Clean Install)"
-    Write-Host "  2) Cập nhật / Nâng cấp (Update)"
+    Write-Host "  1) Cài sạch (Ẩn app Phicomm gốc, gỡ app bên thứ 3 khác)"
+    Write-Host "  2) Cập nhật / Nâng cấp (Giữ nguyên dữ liệu)"
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     $mode = Read-R1Input "Chọn chế độ [1-2, Mặc định: 1]: " "1"
     if ($mode -eq "2") {
-        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 0)
+        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 0 -InstallContext "ap")
     } else {
-        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 1)
+        [void](Invoke-ExecuteInstall -TargetIp "192.168.43.1" -CleanMode 1 -InstallContext "ap")
     }
 }
 
@@ -1002,27 +1230,43 @@ function Test-AllOtaCache {
 }
 
 function Invoke-PrefetchAllOta {
-    if ($script:IsDryRun) { return }
+    if ($script:IsDryRun) { return $true }
     New-Item -ItemType Directory -Force -Path $script:CacheDir | Out-Null
     $total = 1 + ($script:OtaStages.Count * 2)
     $done = 0
+    $failed = 0
     Set-R1Progress 1 "Tải new_EchoService.apk (1 lần)"
-    [void](Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk")
+    if (-not (Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk" -CheckOnly)) {
+        if (-not (Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk")) { $failed++ }
+    }
     $done++
     foreach ($v in $script:OtaStages) {
         if (-not (Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip" -CheckOnly)) {
             Set-R1Progress ([int]($done * 100 / $total)) "Tải incremental-ota-$v.zip"
-            [void](Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip")
+            if (-not (Get-FirmwareAsset -RelPath "firmware/incremental-ota-$v.zip" -CacheName "incremental-ota-$v.zip")) { $failed++ }
         }
         $done++
         if (-not (Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt" -CheckOnly)) {
             Set-R1Progress ([int]($done * 100 / $total)) "Tải ota-$v.txt"
-            [void](Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt")
+            if (-not (Get-FirmwareAsset -RelPath "ota/ota-$v.txt" -CacheName "ota-$v.txt")) { $failed++ }
         }
         $done++
     }
-    Set-R1Progress 100 "Đã đồng bộ cache OTA"
     Complete-R1Progress
+    return ($failed -eq 0)
+}
+
+function Test-OtaZipSize {
+    param([string]$ZipPath, [string]$TxtPath)
+    if (-not (Test-Path $ZipPath)) { return $false }
+    if (-not (Test-Path $TxtPath)) { return $true }
+    $raw = Get-Content -Path $TxtPath -Raw -ErrorAction SilentlyContinue
+    if ($raw -match 'ota_fw_bin_size=(\d+)') {
+        $expected = [long]$Matches[1]
+        $actual = (Get-Item $ZipPath).Length
+        return ($actual -eq $expected)
+    }
+    return $true
 }
 
 function Clear-OtaCache {
@@ -1044,8 +1288,15 @@ function Invoke-FirmwareUpdate {
         Write-UiOk "Đã có sẵn đủ cache OTA trong $($script:CacheDir) (không cần tải lại)."
     } else {
         Write-UiGuide "Đang ở WiFi nhà: tải sẵn toàn bộ gói OTA 1 lần."
-        Invoke-PrefetchAllOta
-        Write-UiOk "Cache OTA sẵn sàng tại $($script:CacheDir)."
+        if ((Invoke-PrefetchAllOta) -and (Test-AllOtaCache)) {
+            Write-UiOk "Cache OTA sẵn sàng tại $($script:CacheDir)."
+        } else {
+            Write-UiWarn "Một số file OTA chưa tải đủ (kiểm tra Internet trước khi chuyển sang AP Mode)."
+            if (-not $script:AssumeYes -and -not $script:IsDryRun) {
+                $contOta = Read-R1Input "Vẫn tiếp tục? [y/N]: " "n"
+                if ($contOta.ToLower() -notin @("y", "yes")) { return }
+            }
+        }
     }
 
     Write-UiGuide "Bật AP Mode trên loa (giữ nút đỉnh 6 giây nếu cần), sau đó kết nối WiFi 'Phicomm_R1_xxxx'."
@@ -1104,15 +1355,19 @@ function Invoke-FirmwareUpdate {
         }
 
         $echoApk = Get-FirmwareAsset -RelPath "new_EchoService.apk" -CacheName "new_EchoService.apk"
-        $fwZip = Get-FirmwareAsset -RelPath "firmware/incremental-ota-$fwVer.zip" -CacheName "incremental-ota-$fwVer.zip"
         $otaTxt = Get-FirmwareAsset -RelPath "ota/ota-$fwVer.txt" -CacheName "ota-$fwVer.txt"
+        $fwZip = Get-FirmwareAsset -RelPath "firmware/incremental-ota-$fwVer.zip" -CacheName "incremental-ota-$fwVer.zip"
         if (-not $echoApk -or -not $fwZip -or -not $otaTxt) {
             Write-UiErr "Thiếu file OTA cho ROM $fwVer."
             return
         }
+        if (-not (Test-OtaZipSize -ZipPath $fwZip -TxtPath $otaTxt)) {
+            Write-UiErr "File $fwZip bị thiếu/lỗi dung lượng. Xóa cache rồi tải lại khi có mạng."
+            return
+        }
 
         Set-R1Progress 65 "Đẩy EchoService & OTA ($fwVer)"
-        [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell `"am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip`"" -TimeoutSec 8)
+        [void](Invoke-Adb -Arguments "-s `"$fwSerial`" shell `"am force-stop $($script:PkgName); am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip`"" -TimeoutSec 8)
         if ((Invoke-Adb -Arguments "-s `"$fwSerial`" push `"$echoApk`" /data/local/tmp/new_EchoService.apk" -TimeoutSec 60).ExitCode -ne 0) {
             Write-UiErr "Push EchoService lỗi."; return
         }
@@ -1168,15 +1423,15 @@ function Show-MainMenu {
     Write-Host "   BỘ CÀI ĐẶT PHICOMM R1 (WINDOWS/R1-AI-V2)  " -ForegroundColor Yellow
     Write-Host "---------------------------------------------" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  1) Cấu hình WiFi cho loa (AP Mode)"
+    Write-Host "  1) Cấu hình WiFi cho loa (AP Mode 192.168.43.1)"
     Write-Host ""
-    Write-Host "  2) Cài đặt qua mạng LAN (Quét tìm IP loa)"
+    Write-Host "  2) Cài đặt qua mạng LAN (Có mạng - tự lấy bản mới nhất)"
     Write-Host ""
-    Write-Host "  3) Cài đặt trực tiếp qua WiFi Loa (AP Mode)"
+    Write-Host "  3) Cài đặt qua WiFi Loa / AP (Tải sẵn trước -> nối AP)"
     Write-Host ""
     Write-Host "  4) Quét LAN, kiểm tra ROM & Khởi động lại loa"
     Write-Host ""
-    Write-Host "  5) Cập nhật Firmware ROM lên 3448 (AP Mode)"
+    Write-Host "  5) Cập nhật Firmware ROM lên 3448 (Tải trước -> flash AP)"
     Write-Host ""
     Write-Host "  6) Thoát"
     Write-Host ""

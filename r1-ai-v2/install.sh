@@ -26,6 +26,8 @@ APK_NAME=""
 APK_URL=""
 APK_VERSION=""
 APK_SHA256=""
+PREPARED_APK_PATH=""
+PREPARED_APK_NAME=""
 OTA_WIFI_SSID=""
 OTA_WIFI_PASS=""
 OTA_WIFI_SECURE="WPA"
@@ -271,16 +273,28 @@ safe_adb_reboot() {
 }
 
 # ------------------------------------------------------------------------------
-# 3. CẤU HÌNH WIFI (8081 / 8989 / 8089)
+# 3. CẤU HÌNH WIFI (r1-ai-v2 /api/wifi/connect -> fallback /api/configwifi)
 # ------------------------------------------------------------------------------
 send_wifi_config() {
     target_ip="$1"; ssid="$2"; pass="$3"; secure="${4:-WPA}"
     esc_ssid=$(printf '%s' "$ssid" | sed 's/\\/\\\\/g; s/"/\\"/g')
     esc_pass=$(printf '%s' "$pass" | sed 's/\\/\\\\/g; s/"/\\"/g')
-    payload="{\"ssid\":\"$esc_ssid\",\"secure\":\"$secure\",\"password\":\"$esc_pass\",\"mac\":\"\"}"
+    v2_payload="{\"ssid\":\"$esc_ssid\",\"password\":\"$esc_pass\"}"
+    legacy_payload="{\"ssid\":\"$esc_ssid\",\"secure\":\"$secure\",\"password\":\"$esc_pass\",\"mac\":\"\"}"
 
     [ "$R1_DRYRUN" = "1" ] && return 0
+    command -v curl >/dev/null 2>&1 || return 1
 
+    # Ưu tiên API của r1-ai-v2 trên cổng 8081: POST /api/wifi/connect
+    if test_r1_tcp_port "$target_ip" 8081 2; then
+        resp=$(curl -s --connect-timeout 3 -m 6 -X POST "http://$target_ip:8081/api/wifi/connect" \
+            -H "Content-Type: application/json" -d "$v2_payload" 2>/dev/null || true)
+        if printf '%s' "$resp" | grep -qE '"ok"[[:space:]]*:[[:space:]]*true'; then
+            return 0
+        fi
+    fi
+
+    # Fallback cho loa ROM gốc / bản cũ: POST /api/configwifi
     target_ports=""
     test_r1_tcp_port "$target_ip" 8081 2 && target_ports="8081"
     test_r1_tcp_port "$target_ip" 8989 2 && target_ports="$target_ports 8989"
@@ -288,14 +302,11 @@ send_wifi_config() {
     [ -z "$target_ports" ] && target_ports="8081 8989 8089"
 
     for p in $target_ports; do
-        resp=""
-        if command -v curl >/dev/null 2>&1; then
-            resp=$(curl -s -m 6 -X POST "http://$target_ip:$p/api/configwifi" \
-                -H "Content-Type: application/json" -d "$payload" 2>/dev/null || true)
-        fi
+        resp=$(curl -s --connect-timeout 3 -m 6 -X POST "http://$target_ip:$p/api/configwifi" \
+            -H "Content-Type: application/json" -d "$legacy_payload" 2>/dev/null || true)
         printf '%s' "$resp" | grep -qi 'success.*true' && return 0
     done
-    return 0
+    return 1
 }
 
 run_wifi_config() {
@@ -349,9 +360,14 @@ run_wifi_config() {
     fi
 
     set_r1_install_progress 65 "Gửi cấu hình WiFi -> $ssid"
-    send_wifi_config "192.168.43.1" "$ssid" "$pass" "$secure"
-    set_r1_install_progress 100 "Hoàn tất"
-    ui_ok "Đã gửi WiFi '$ssid' tới loa."
+    if send_wifi_config "192.168.43.1" "$ssid" "$pass" "$secure"; then
+        set_r1_install_progress 100 "Hoàn tất"
+        ui_ok "Đã gửi WiFi '$ssid' tới loa."
+    else
+        complete_r1_install_progress
+        ui_err "Không gửi được WiFi '$ssid' tới 192.168.43.1 (kiểm tra đang nối WiFi loa hoặc mở http://192.168.43.1:8081 để nhập tay)."
+        return 1
+    fi
 
     [ "$from_ap_install" = "2" ] && return 0
     [ "$ASSUME_YES" = "1" ] || [ "$R1_DRYRUN" = "1" ] && return 0
@@ -584,8 +600,28 @@ probe_speaker_info() {
             sp_appver=$(json_get_str "$sp_json" "appVersion")
             sp_mac=$(json_get_str "$sp_json" "deviceId")
             sp_uptime=$(json_get_str "$sp_json" "uptime")
+            if [ -z "$sp_uptime" ]; then
+                sp_upsec=$(json_get_str "$sp_json" "uptimeSec")
+                if [ -n "$sp_upsec" ] && [ "$sp_upsec" -ge 0 ] 2>/dev/null; then
+                    sp_h=$((sp_upsec / 3600))
+                    sp_m=$(((sp_upsec % 3600) / 60))
+                    if [ "$sp_h" -gt 0 ]; then
+                        sp_uptime="${sp_h}h ${sp_m}m"
+                    else
+                        sp_uptime="${sp_m}m"
+                    fi
+                fi
+            fi
             sp_ram=$(json_get_str "$sp_json" "ramFree")
+            if [ -z "$sp_ram" ]; then
+                sp_rammb=$(json_get_str "$sp_json" "ramFreeMb")
+                [ -n "$sp_rammb" ] && sp_ram="${sp_rammb} MB"
+            fi
             sp_temp=$(json_get_str "$sp_json" "cpuTemp")
+            if [ -z "$sp_temp" ]; then
+                sp_tempc=$(json_get_str "$sp_json" "cpuTempC")
+                [ -n "$sp_tempc" ] && [ "$sp_tempc" != "null" ] && sp_temp="${sp_tempc}°C"
+            fi
         fi
     fi
 
@@ -697,6 +733,27 @@ find_local_apk() {
     return 1
 }
 
+find_cached_apk() {
+    best_ver_path=""
+    best_ver_key=0
+    [ ! -d "$CACHE_DIR" ] && return 1
+    for f in "$CACHE_DIR"/r1-ai-v2-*.apk; do
+        [ -f "$f" ] && [ -s "$f" ] || continue
+        f_size=$(wc -c < "$f" 2>/dev/null || echo 0)
+        [ "$f_size" -ge 1000000 ] 2>/dev/null || continue
+        f_key=$(semver_key_from_name "$f")
+        if [ "$f_key" -gt "$best_ver_key" ] 2>/dev/null; then
+            best_ver_key="$f_key"
+            best_ver_path="$f"
+        fi
+    done
+    if [ -n "$best_ver_path" ]; then
+        printf '%s' "$best_ver_path"
+        return 0
+    fi
+    return 1
+}
+
 fetch_latest_apk_meta() {
     APK_NAME=""
     APK_URL=""
@@ -707,7 +764,7 @@ fetch_latest_apk_meta() {
     command -v curl >/dev/null 2>&1 || return 1
 
     meta_ts=$(date +%s 2>/dev/null || echo 1)
-    meta_json=$(curl -k -fsSL --connect-timeout 8 --max-time 15 "${BASE_URL%/}/version.json?t=$meta_ts" 2>/dev/null || true)
+    meta_json=$(curl -k -fsSL --connect-timeout 6 --max-time 12 "${BASE_URL%/}/version.json?t=$meta_ts" 2>/dev/null || true)
     [ -z "$meta_json" ] && return 1
 
     m_url=$(json_get_str "$meta_json" "url")
@@ -734,44 +791,132 @@ verify_apk_sha256() {
     [ "$va_actual" = "$va_expect" ]
 }
 
+# mode: "online" (LAN/có mạng), "prepare" (AP bước 1 tải sẵn), "offline" (AP bước 2 - KHÔNG gọi GitHub)
 ensure_apk() {
-    force_fresh="$1"
+    mode="${1:-online}"
     mkdir -p "$CACHE_DIR" 2>/dev/null || true
 
+    # Chế độ OFFLINE (AP Mode bước 2): tuyệt đối không gọi version.json
+    if [ "$mode" = "offline" ]; then
+        if [ -n "$PREPARED_APK_PATH" ] && [ -s "$PREPARED_APK_PATH" ]; then
+            APK_NAME=$(basename -- "$PREPARED_APK_PATH")
+            ui_ok "Dùng APK đã tải sẵn (AP offline): $APK_NAME"
+            return 0
+        fi
+        local_apk=$(find_local_apk || true)
+        if [ -n "$local_apk" ]; then
+            APK_NAME=$(basename -- "$local_apk")
+            cache_file="$CACHE_DIR/$APK_NAME"
+            [ "$local_apk" != "$cache_file" ] && cp -f "$local_apk" "$cache_file"
+            PREPARED_APK_PATH="$cache_file"
+            PREPARED_APK_NAME="$APK_NAME"
+            ui_ok "Dùng APK local (AP offline): $APK_NAME ($local_apk)"
+            return 0
+        fi
+        cached_apk=$(find_cached_apk || true)
+        if [ -n "$cached_apk" ]; then
+            APK_NAME=$(basename -- "$cached_apk")
+            PREPARED_APK_PATH="$cached_apk"
+            PREPARED_APK_NAME="$APK_NAME"
+            ui_ok "Dùng APK cache (AP offline): $APK_NAME"
+            return 0
+        fi
+        [ "$R1_DRYRUN" = "1" ] && return 0
+        ui_err "Chưa có APK local/cache cho chế độ AP (không có Internet)."
+        ui_guide "Hãy kết nối WiFi nhà trước, chọn lại mục [3] để tải sẵn APK rồi mới nối WiFi loa."
+        return 1
+    fi
+
+    # Chế độ ONLINE (LAN) / PREPARE (AP bước 1)
     local_apk=$(find_local_apk || true)
     if [ -n "$local_apk" ]; then
-        APK_NAME=$(basename -- "$local_apk")
-        cache_file="$CACHE_DIR/$APK_NAME"
-        [ "$local_apk" != "$cache_file" ] && cp -f "$local_apk" "$cache_file"
-        ui_ok "Dùng APK local mới nhất: $APK_NAME ($local_apk)"
-        return 0
+        local_name=$(basename -- "$local_apk")
+        use_local=1
+        if [ "$R1_DRYRUN" != "1" ] && fetch_latest_apk_meta && [ -n "$APK_URL" ] && [ -n "$APK_NAME" ]; then
+            local_key=$(semver_key_from_name "$local_name")
+            remote_key=$(semver_key_from_name "$APK_NAME")
+            if [ "$remote_key" -gt "$local_key" ] 2>/dev/null; then
+                ui_warn "GitHub có bản mới hơn local: $APK_NAME (local: $local_name)."
+                if [ "$ASSUME_YES" != "1" ]; then
+                    pick_src=$(read_r1_input "Tải $APK_NAME từ GitHub thay vì local? [Y/n]: " "y")
+                    case "$(printf '%s' "$pick_src" | tr '[:upper:]' '[:lower:]')" in
+                        n|no) use_local=1 ;;
+                        *) use_local=0 ;;
+                    esac
+                fi
+            elif [ "$remote_key" -eq "$local_key" ] 2>/dev/null && [ -n "$APK_SHA256" ] && ! verify_apk_sha256 "$local_apk" "$APK_SHA256"; then
+                ui_warn "Cùng tên $local_name nhưng SHA-256 khác bản mới nhất trên GitHub."
+                if [ "$ASSUME_YES" != "1" ]; then
+                    pick_src=$(read_r1_input "Tải lại $APK_NAME mới nhất từ GitHub? [Y/n]: " "y")
+                    case "$(printf '%s' "$pick_src" | tr '[:upper:]' '[:lower:]')" in
+                        n|no) use_local=1 ;;
+                        *) use_local=0 ;;
+                    esac
+                fi
+            fi
+        fi
+        if [ "$use_local" = "1" ]; then
+            APK_NAME="$local_name"
+            cache_file="$CACHE_DIR/$APK_NAME"
+            [ "$local_apk" != "$cache_file" ] && cp -f "$local_apk" "$cache_file"
+            PREPARED_APK_PATH="$cache_file"
+            PREPARED_APK_NAME="$APK_NAME"
+            ui_ok "Dùng APK local: $APK_NAME ($local_apk)"
+            return 0
+        fi
     fi
 
     [ "$R1_DRYRUN" = "1" ] && return 0
 
-    if ! fetch_latest_apk_meta || [ -z "$APK_URL" ] || [ -z "$APK_NAME" ]; then
-        ui_err "Không đọc được version.json từ ${BASE_URL%/}/version.json"
-        return 1
+    if [ -z "$APK_URL" ] || [ -z "$APK_NAME" ]; then
+        if ! fetch_latest_apk_meta || [ -z "$APK_URL" ] || [ -z "$APK_NAME" ]; then
+            # Fallback sang cache cũ nếu mất mạng tạm thời
+            cached_apk=$(find_cached_apk || true)
+            if [ -n "$cached_apk" ]; then
+                APK_NAME=$(basename -- "$cached_apk")
+                PREPARED_APK_PATH="$cached_apk"
+                PREPARED_APK_NAME="$APK_NAME"
+                ui_warn "Không đọc được version.json, dùng tạm APK cache: $APK_NAME"
+                return 0
+            fi
+            ui_err "Không đọc được version.json từ ${BASE_URL%/}/version.json (kiểm tra Internet)."
+            return 1
+        fi
     fi
 
     cache_file="$CACHE_DIR/$APK_NAME"
     ver_label=""
     [ -n "$APK_VERSION" ] && ver_label=" (v$APK_VERSION)"
 
-    if [ "$force_fresh" != "1" ] && [ -s "$cache_file" ] && [ "$(wc -c < "$cache_file" 2>/dev/null || echo 0)" -ge 1000000 ]; then
+    if [ -s "$cache_file" ] && [ "$(wc -c < "$cache_file" 2>/dev/null || echo 0)" -ge 1000000 ]; then
         if verify_apk_sha256 "$cache_file" "$APK_SHA256"; then
-            ui_ok "Dùng APK cache: $APK_NAME$ver_label"
+            PREPARED_APK_PATH="$cache_file"
+            PREPARED_APK_NAME="$APK_NAME"
+            ui_ok "Dùng APK cache khớp SHA-256: $APK_NAME$ver_label"
             return 0
         fi
+        ui_warn "Cache $APK_NAME lệch SHA-256, tải lại bản mới nhất..."
     fi
 
     TS=$(date +%s 2>/dev/null || echo 1)
-    ui_guide "Không có local, tải $APK_NAME$ver_label từ $APK_URL"
-    if curl -k -fsSL --connect-timeout 20 --max-time 120 -o "$cache_file.tmp" "$APK_URL?t=$TS" 2>/dev/null; then
-        if [ "$(wc -c < "$cache_file.tmp" 2>/dev/null || echo 0)" -ge 1000000 ] && verify_apk_sha256 "$cache_file.tmp" "$APK_SHA256"; then
-            mv -f "$cache_file.tmp" "$cache_file"
-            return 0
+    ui_guide "Đang tải $APK_NAME$ver_label từ $APK_URL ..."
+    if curl -k -fsSL --connect-timeout 15 --max-time 120 -o "$cache_file.tmp" "$APK_URL?t=$TS" 2>/dev/null; then
+        tmp_size=$(wc -c < "$cache_file.tmp" 2>/dev/null || echo 0)
+        if [ "$tmp_size" -ge 1000000 ]; then
+            if verify_apk_sha256 "$cache_file.tmp" "$APK_SHA256"; then
+                mv -f "$cache_file.tmp" "$cache_file"
+                PREPARED_APK_PATH="$cache_file"
+                PREPARED_APK_NAME="$APK_NAME"
+                ui_ok "Đã tải & xác thực SHA-256: $APK_NAME$ver_label"
+                return 0
+            else
+                ui_err "File tải về lệch SHA-256 ($APK_NAME)."
+            fi
+        else
+            ui_err "File tải về quá nhỏ (${tmp_size} bytes)."
         fi
+    else
+        ui_err "Tải $APK_NAME thất bại (kiểm tra Internet/GitHub)."
     fi
     rm -f "$cache_file.tmp" 2>/dev/null || true
     return 1
@@ -829,7 +974,7 @@ wait_detached_pm_install() {
 activate_main_and_webui() {
     tip="$1"
     adb -s "$SERIAL" shell "rm -f $REMOTE_APK $REMOTE_LOG 2>/dev/null" >/dev/null 2>&1 || true
-    adb -s "$SERIAL" shell "monkey -p $PKG_NAME -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; am force-stop $PKG_NAME; am start -n $PKG_NAME/.MainActivity" >/dev/null 2>&1 || true
+    adb -s "$SERIAL" shell "am force-stop $PKG_NAME; am start -n $PKG_NAME/.MainActivity" >/dev/null 2>&1 || true
 
     webui_ready=0
     i=1
@@ -856,6 +1001,14 @@ do_execute_install() {
     target_ip=$(printf '%s' "$1" | tr -d '[:space:]')
     target_ip="${target_ip%:5555}"
     clean_mode="${2:-1}"
+    install_ctx="${3:-auto}"
+    if [ "$install_ctx" = "auto" ]; then
+        if [ "$target_ip" = "192.168.43.1" ]; then
+            install_ctx="ap"
+        else
+            install_ctx="lan"
+        fi
+    fi
     SERIAL="$target_ip:5555"
 
     clear_run_screen
@@ -863,37 +1016,127 @@ do_execute_install() {
     ensure_adb || return 1
 
     set_r1_install_progress 15 "Tìm & chuẩn bị APK mới nhất"
-    ensure_apk 0 || { ui_err "Không tìm thấy/tải được ${APK_NAME:-APK từ version.json}."; return 1; }
+    if [ "$install_ctx" = "ap" ]; then
+        ensure_apk offline || return 1
+    else
+        ensure_apk online || return 1
+    fi
 
     set_r1_install_progress 30 "Kết nối ADB $SERIAL"
     robust_adb_connect "$SERIAL" "$target_ip" || { ui_err "Không kết nối được ADB tới $SERIAL."; return 1; }
 
     if [ "$R1_DRYRUN" != "1" ]; then
-        set_r1_install_progress 45 "Cấp quyền hệ thống"
+        # Đẩy APK lên loa TRƯỚC khi ẩn/gỡ app cũ (tránh mất mạng giữa chừng làm loa trống app)
+        set_r1_install_progress 50 "Đẩy $APK_NAME -> $REMOTE_APK"
+        adb -s "$SERIAL" push "$CACHE_DIR/$APK_NAME" "$REMOTE_APK" >/dev/null 2>&1 || {
+            ui_err "Push APK thất bại ($SERIAL). Chưa thay đổi app trên loa."
+            return 1
+        }
+
+        set_r1_install_progress 62 "Cấp quyền hệ thống"
         adb -s "$SERIAL" shell settings put secure install_non_market_apps 1 >/dev/null 2>&1 || true
 
         if [ "$clean_mode" = "1" ]; then
-            set_r1_install_progress 55 "Dọn app hệ thống & app bên thứ 3 cũ"
-            adb -s "$SERIAL" shell "rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip /data/local/tmp/*.apk 2>/dev/null" >/dev/null 2>&1 || true
+            set_r1_install_progress 70 "Ẩn app Phicomm gốc & gỡ app AI/bên thứ 3 cũ"
+            adb -s "$SERIAL" shell "rm -rf /sdcard/otaprop.txt /sdcard/incremental*.zip 2>/dev/null" >/dev/null 2>&1 || true
             for pkg in player ijetty airskill device exceptionreporter systemtool otaservice productiontest bugreport; do
                 adb -s "$SERIAL" shell /system/bin/pm hide "com.phicomm.speaker.$pkg" >/dev/null 2>&1 || true
             done
-            third_pkgs=$(adb -s "$SERIAL" shell "pm list packages -3" </dev/null 2>/dev/null | tr -d '\r' | sed -n 's/^package://p')
-            removed_cnt=0
-            for tp in $third_pkgs; do
-                case "$tp" in
-                    ""|com.phicomm.*|com.android.*|android) continue ;;
-                esac
-                adb -s "$SERIAL" shell "am force-stop $tp; pm uninstall $tp" </dev/null >/dev/null 2>&1 || true
-                removed_cnt=$((removed_cnt + 1))
-            done
-            [ "$removed_cnt" -gt 0 ] && ui_ok "Đã gỡ $removed_cnt app bên thứ 3 cũ."
-        fi
 
-        set_r1_install_progress 70 "Đẩy $APK_NAME -> $REMOTE_APK"
-        adb -s "$SERIAL" push "$CACHE_DIR/$APK_NAME" "$REMOTE_APK" >/dev/null 2>&1 || {
-            ui_err "Push APK thất bại ($SERIAL)."; return 1;
-        }
+            # Đọc danh sách app bên thứ 3 (retry nếu ADB vừa rớt/đóng sau chuỗi pm hide)
+            third_raw=""
+            list_ok=0
+            for try_list in 1 2; do
+                third_raw=$(adb -s "$SERIAL" shell "/system/bin/pm list packages -3" </dev/null 2>&1 | tr -d '\r')
+                case "$third_raw" in
+                    *"error: closed"*|*"not found"*|*"offline"*|*"device offline"*)
+                        robust_adb_connect "$SERIAL" "$target_ip" >/dev/null 2>&1 || true
+                        ;;
+                    *)
+                        if [ -n "$third_raw" ] || [ "$try_list" = "2" ]; then
+                            list_ok=1
+                            break
+                        fi
+                        ;;
+                esac
+                sleep 1
+            done
+
+            clean_candidates=""
+            if [ "$list_ok" = "1" ]; then
+                clean_candidates=$(printf '%s\n' "$third_raw" | sed -n 's/^[[:space:]]*package:\([^[:space:]]*\).*/\1/p' | sort -u)
+            else
+                ui_warn "Không đọc được danh sách app bên thứ 3 (/system/bin/pm list packages -3): $third_raw"
+            fi
+
+            # Luôn kiểm tra tường minh app AI cũ info.dourok.voicebot (kể cả khi nằm ngoài -3)
+            has_vb=$(adb -s "$SERIAL" shell "/system/bin/pm path info.dourok.voicebot" </dev/null 2>/dev/null | tr -d '\r')
+            if printf '%s' "$has_vb" | grep -q "package:"; then
+                if ! printf '%s\n' "$clean_candidates" | grep -qx "info.dourok.voicebot"; then
+                    clean_candidates="${clean_candidates:+$clean_candidates
+}info.dourok.voicebot"
+                fi
+            fi
+
+            # Gỡ toàn bộ app bên thứ 3 người dùng cài (bất kể app gì), chỉ giữ hệ thống android và $PKG_NAME đang cài
+            removed_cnt=0
+            hidden_cnt=0
+            failed_pkgs=""
+            for tp in $clean_candidates; do
+                tp=$(printf '%s' "$tp" | tr -d ' \r\t')
+                case "$tp" in
+                    ""|android|"$PKG_NAME") continue ;;
+                esac
+                adb -s "$SERIAL" shell "am force-stop $tp" </dev/null >/dev/null 2>&1 || true
+                u_out=$(adb -s "$SERIAL" shell "/system/bin/pm uninstall $tp" </dev/null 2>&1 | tr -d '\r')
+                case "$u_out" in
+                    *"error: closed"*|*"not found"*|*"offline"*)
+                        robust_adb_connect "$SERIAL" "$target_ip" >/dev/null 2>&1 || true
+                        u_out=$(adb -s "$SERIAL" shell "/system/bin/pm uninstall $tp" </dev/null 2>&1 | tr -d '\r')
+                        ;;
+                esac
+                if printf '%s' "$u_out" | grep -qi "Success"; then
+                    ui_ok "Đã gỡ app bên thứ 3: $tp"
+                    removed_cnt=$((removed_cnt + 1))
+                else
+                    # Fallback nếu uninstall bị từ chối (vd: app hệ thống / device admin): ẩn bằng pm hide
+                    h_out=$(adb -s "$SERIAL" shell "/system/bin/pm hide $tp" </dev/null 2>&1 | tr -d '\r')
+                    if printf '%s' "$h_out" | grep -qiE "new hidden state: true|hidden|Success"; then
+                        ui_ok "Đã ẩn app (pm hide): $tp"
+                        hidden_cnt=$((hidden_cnt + 1))
+                    else
+                        ui_warn "Không gỡ/ẩn được $tp (uninstall: ${u_out:-rỗng} | hide: ${h_out:-rỗng})"
+                        failed_pkgs="${failed_pkgs:+$failed_pkgs, }$tp"
+                    fi
+                fi
+            done
+
+            # Kiểm tra lại sau khi dọn để chắc chắn không còn sót app bên thứ 3 nào
+            verify_raw=$(adb -s "$SERIAL" shell "/system/bin/pm list packages -3" </dev/null 2>&1 | tr -d '\r')
+            leftover=""
+            if ! printf '%s' "$verify_raw" | grep -qiE "error: closed|not found|offline"; then
+                for lp in $(printf '%s\n' "$verify_raw" | sed -n 's/^[[:space:]]*package:\([^[:space:]]*\).*/\1/p' | sort -u); do
+                    case "$lp" in
+                        ""|android|"$PKG_NAME") continue ;;
+                    esac
+                    # Thử gỡ lại thêm 1 lần nếu còn sót
+                    adb -s "$SERIAL" shell "am force-stop $lp" </dev/null >/dev/null 2>&1 || true
+                    u2_out=$(adb -s "$SERIAL" shell "/system/bin/pm uninstall $lp" </dev/null 2>&1 | tr -d '\r')
+                    if printf '%s' "$u2_out" | grep -qi "Success"; then
+                        ui_ok "Đã gỡ (lần 2): $lp"
+                        removed_cnt=$((removed_cnt + 1))
+                    else
+                        leftover="${leftover:+$leftover, }$lp"
+                    fi
+                done
+            fi
+
+            if [ -n "$leftover" ] || [ -n "$failed_pkgs" ]; then
+                ui_warn "Còn app bên thứ 3 chưa gỡ hết: ${leftover:-$failed_pkgs}"
+            elif [ "$list_ok" = "1" ]; then
+                ui_ok "Sạch hoàn toàn app bên thứ 3 (đã gỡ $removed_cnt, ẩn $hidden_cnt, còn lại 0)."
+            fi
+        fi
 
         set_r1_install_progress 82 "Cài đặt tách nền (pm install -r)"
         adb -s "$SERIAL" shell "rm -f $REMOTE_LOG; trap '' HUP; pm install -r $REMOTE_APK < /dev/null > $REMOTE_LOG 2>&1 &" >/dev/null 2>&1 || true
@@ -919,6 +1162,8 @@ do_execute_install() {
             webui_msg="WebUI 8081 chưa phản hồi sau 16s"
         fi
         rm -f "$CACHE_DIR/$APK_NAME" "$CACHE_DIR"/*.tmp 2>/dev/null || true
+        PREPARED_APK_PATH=""
+        PREPARED_APK_NAME=""
     else
         webui_msg="DRY-RUN"
     fi
@@ -954,31 +1199,32 @@ run_lan_install() {
     fi
     echo ""
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-    printf '%s  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA %s%s\n' "$C_YELLOW" "$TARGET_IP" "$C_RESET"
+    printf '%s  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA %s (LAN)%s\n' "$C_YELLOW" "$TARGET_IP" "$C_RESET"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-    echo "  1) Cài mới hoàn toàn (Clean Install)"
-    echo "  2) Cập nhật / Nâng cấp (Update)"
+    echo "  1) Cài sạch (Ẩn app Phicomm gốc, gỡ app bên thứ 3 khác)"
+    echo "  2) Cập nhật / Nâng cấp (Giữ nguyên dữ liệu)"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     mode=$(read_r1_input "Chọn chế độ [1-2, Mặc định: 1]: " "1")
-    [ "$mode" = "2" ] && do_execute_install "$TARGET_IP" 0 || do_execute_install "$TARGET_IP" 1
+    [ "$mode" = "2" ] && do_execute_install "$TARGET_IP" 0 lan || do_execute_install "$TARGET_IP" 1 lan
 }
 
 run_ap_install() {
     clear_run_screen
-    ui_guide "Chuẩn bị APK mới nhất (local hoặc GitHub), sau đó nối WiFi Phicomm_R1_xxxx."
-    set_r1_install_progress 20 "Kiểm tra/tải sẵn APK mới nhất"
-    ensure_apk 0 || { ui_err "Không có/tải được ${APK_NAME:-APK từ version.json}."; return 1; }
+    ui_guide "CHẾ ĐỘ AP (KHÔNG INTERNET) - Bước 1/2: Đảm bảo điện thoại đang có Internet/WiFi nhà để tải sẵn APK."
+    set_r1_install_progress 20 "Tải sẵn / kiểm tra APK mới nhất"
+    ensure_apk prepare || return 1
     complete_r1_install_progress
+    ui_guide "Bước 2/2: Giữ nút đỉnh loa ~6s bật AP, nối WiFi 'Phicomm_R1_xxxx' (sẽ dùng cache offline, KHÔNG gọi GitHub nữa)."
     read_r1_input "Nhấn Enter khi ĐÃ KẾT NỐI vào WiFi của Loa: " "" >/dev/null || true
     echo ""
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     printf '%s  CHỌN PHƯƠNG THỨC CÀI ĐẶT CHO LOA (AP MODE)%s\n' "$C_YELLOW" "$C_RESET"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
-    echo "  1) Cài mới hoàn toàn (Clean Install)"
-    echo "  2) Cập nhật / Nâng cấp (Update)"
+    echo "  1) Cài sạch (Ẩn app Phicomm gốc, gỡ app bên thứ 3 khác)"
+    echo "  2) Cập nhật / Nâng cấp (Giữ nguyên dữ liệu)"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     mode=$(read_r1_input "Chọn chế độ [1-2, Mặc định: 1]: " "1")
-    [ "$mode" = "2" ] && do_execute_install "192.168.43.1" 0 || do_execute_install "192.168.43.1" 1
+    [ "$mode" = "2" ] && do_execute_install "192.168.43.1" 0 ap || do_execute_install "192.168.43.1" 1 ap
 }
 
 # ------------------------------------------------------------------------------
@@ -1013,10 +1259,12 @@ get_firmware_asset() {
 prefetch_all_ota_ap() {
     mkdir -p "$CACHE_DIR" 2>/dev/null || true
     [ "$R1_DRYRUN" = "1" ] && return 0
-    total=1; done_cnt=0
+    total=1; done_cnt=0; fail_cnt=0
     for v in $OTA_STAGES; do total=$((total + 2)); done
     set_r1_install_progress 1 "Tải EchoService.apk (1 lần)"
-    get_firmware_asset "new_EchoService.apk" "new_EchoService.apk" >/dev/null 2>&1 || true
+    if ! has_firmware_asset_local "new_EchoService.apk" "new_EchoService.apk"; then
+        get_firmware_asset "new_EchoService.apk" "new_EchoService.apk" >/dev/null 2>&1 || fail_cnt=$((fail_cnt + 1))
+    fi
     done_cnt=$((done_cnt + 1))
     for v in $OTA_STAGES; do
         z_rel="firmware/incremental-ota-${v}.zip"; z_cache="incremental-ota-${v}.zip"
@@ -1024,18 +1272,28 @@ prefetch_all_ota_ap() {
         if ! has_firmware_asset_local "$z_rel" "$z_cache"; then
             pct=$((done_cnt * 100 / total))
             set_r1_install_progress "$pct" "Tải $z_cache"
-            get_firmware_asset "$z_rel" "$z_cache" >/dev/null 2>&1 || true
+            get_firmware_asset "$z_rel" "$z_cache" >/dev/null 2>&1 || fail_cnt=$((fail_cnt + 1))
         fi
         done_cnt=$((done_cnt + 1))
         if ! has_firmware_asset_local "$t_rel" "$t_cache"; then
             pct=$((done_cnt * 100 / total))
             set_r1_install_progress "$pct" "Tải $t_cache"
-            get_firmware_asset "$t_rel" "$t_cache" >/dev/null 2>&1 || true
+            get_firmware_asset "$t_rel" "$t_cache" >/dev/null 2>&1 || fail_cnt=$((fail_cnt + 1))
         fi
         done_cnt=$((done_cnt + 1))
     done
-    set_r1_install_progress 100 "Đã đồng bộ cache OTA"
     complete_r1_install_progress
+    [ "$fail_cnt" -eq 0 ]
+}
+
+verify_ota_zip_size() {
+    vz_zip="$1"; vz_txt="$2"
+    [ ! -s "$vz_zip" ] && return 1
+    [ ! -s "$vz_txt" ] && return 0
+    vz_expect=$(tr -d '\r' < "$vz_txt" 2>/dev/null | sed -n 's/^ota_fw_bin_size=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    [ -z "$vz_expect" ] && return 0
+    vz_actual=$(wc -c < "$vz_zip" 2>/dev/null || echo 0)
+    [ "$vz_actual" = "$vz_expect" ]
 }
 
 has_all_ota_cache() {
@@ -1064,8 +1322,18 @@ run_firmware_update() {
         ui_ok "Đã có sẵn đủ cache OTA trong $CACHE_DIR (không cần tải lại)."
     else
         ui_guide "Đang ở WiFi nhà: tải sẵn toàn bộ gói OTA 1 lần."
-        prefetch_all_ota_ap
-        ui_ok "Cache OTA sẵn sàng tại $CACHE_DIR."
+        if prefetch_all_ota_ap && has_all_ota_cache; then
+            ui_ok "Cache OTA sẵn sàng tại $CACHE_DIR."
+        else
+            ui_warn "Một số file OTA chưa tải đủ (kiểm tra Internet trước khi chuyển sang AP Mode)."
+            if [ "$ASSUME_YES" != "1" ] && [ "$R1_DRYRUN" != "1" ]; then
+                cont_ota=$(read_r1_input "Vẫn tiếp tục? [y/N]: " "n")
+                case "$(printf '%s' "$cont_ota" | tr '[:upper:]' '[:lower:]')" in
+                    y|yes) ;;
+                    *) return 1 ;;
+                esac
+            fi
+        fi
     fi
 
     ui_guide "Bật AP Mode trên loa (giữ nút đỉnh 6 giây nếu cần), sau đó kết nối WiFi 'Phicomm_R1_xxxx'."
@@ -1126,11 +1394,15 @@ run_firmware_update() {
         esac
 
         echo_apk=$(get_firmware_asset "new_EchoService.apk" "new_EchoService.apk") || { ui_err "Thiếu new_EchoService.apk."; return 1; }
-        fw_zip=$(get_firmware_asset "firmware/incremental-ota-${fw_ver}.zip" "incremental-ota-${fw_ver}.zip") || { ui_err "Thiếu incremental-ota-${fw_ver}.zip."; return 1; }
         ota_txt=$(get_firmware_asset "ota/ota-${fw_ver}.txt" "ota-${fw_ver}.txt") || { ui_err "Thiếu ota-${fw_ver}.txt."; return 1; }
+        fw_zip=$(get_firmware_asset "firmware/incremental-ota-${fw_ver}.zip" "incremental-ota-${fw_ver}.zip") || { ui_err "Thiếu incremental-ota-${fw_ver}.zip."; return 1; }
+        if ! verify_ota_zip_size "$fw_zip" "$ota_txt"; then
+            ui_err "File $fw_zip bị thiếu/lỗi dung lượng. Xóa cache rồi tải lại khi có mạng."
+            return 1
+        fi
 
         set_r1_install_progress 65 "Đẩy EchoService & OTA ($fw_ver)"
-        adb -s "$fw_serial" shell "am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip" </dev/null >/dev/null 2>&1 || true
+        adb -s "$fw_serial" shell "am force-stop $PKG_NAME; am force-stop info.dourok.voicebot; /system/bin/pm unhide com.phicomm.speaker.otaservice; rm -f /sdcard/otaprop.txt /sdcard/incremental*.zip" </dev/null >/dev/null 2>&1 || true
         adb -s "$fw_serial" push "$echo_apk" /data/local/tmp/new_EchoService.apk </dev/null >/dev/null 2>&1 || { ui_err "Push EchoService lỗi."; return 1; }
         adb -s "$fw_serial" shell /system/bin/pm install -r -d /data/local/tmp/new_EchoService.apk </dev/null >/dev/null 2>&1 || true
         adb -s "$fw_serial" shell "rm -f /data/local/tmp/new_EchoService.apk 2>/dev/null" </dev/null >/dev/null 2>&1 || true
@@ -1185,15 +1457,15 @@ show_menu() {
     printf '%s     BỘ CÀI ĐẶT PHICOMM R1 (iSH / R1-AI-V2)  %s\n' "$C_YELLOW" "$C_RESET"
     printf '%s---------------------------------------------%s\n' "$C_CYAN" "$C_RESET"
     echo ""
-    echo "  1) Cấu hình WiFi cho loa (AP Mode)"
+    echo "  1) Cấu hình WiFi cho loa (AP Mode 192.168.43.1)"
     echo ""
-    echo "  2) Cài đặt qua mạng LAN (Quét tìm IP loa)"
+    echo "  2) Cài đặt qua mạng LAN (Có mạng - tự lấy bản mới nhất)"
     echo ""
-    echo "  3) Cài đặt trực tiếp qua WiFi Loa (AP Mode)"
+    echo "  3) Cài đặt qua WiFi Loa / AP (Tải sẵn trước -> nối AP)"
     echo ""
     echo "  4) Quét LAN, kiểm tra ROM & Khởi động lại loa"
     echo ""
-    echo "  5) Cập nhật Firmware ROM lên 3448 (AP Mode)"
+    echo "  5) Cập nhật Firmware ROM lên 3448 (Tải trước -> flash AP)"
     echo ""
     echo "  6) Thoát"
     echo ""
