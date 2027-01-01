@@ -2,11 +2,11 @@
     "versionCode":  23,
     "versionName":  "1.0.18",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.18.apk",
-    "sha256":  "0ceb49019a2ae25f88c74e254dd8754d5f2dc81d658f80e46365c5955099a798",
-    "size":  6141719,
-    "date":  "2026-12-31",
+    "sha256":  "1c22af6188062eb3369f33377010563d7c0d8de8c92d299dba994f5a233ab5cd",
+    "size":  6152499,
+    "date":  "2027-01-01",
     "changelog":  [
-                      "Hỗ trợ cờ build -PdisableOta cho bản chia sẻ độc lập (ẩn mục OTA khi tắt)",
-                      "Gia cố thread-safety cho scratch buffer PCM uplink (Xiaozhi/Gemini) \u0026 dọn nhánh fallback GtcrnDenoiser"
+                      "Thêm vuốt ngang kiểu iPhone chuyển 4 tab chính \u0026 vuốt lùi trang con trong System (đồng bộ history/popstate)",
+                      "Xoá animation fade cũ .ios-view gây nháy, nhớ vị trí cuộn System \u0026 tối ưu độ mượt vuốt trên iOS"
                   ]
 }
