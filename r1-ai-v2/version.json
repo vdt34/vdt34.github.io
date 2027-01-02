@@ -1,12 +1,12 @@
 {
-    "versionCode":  23,
-    "versionName":  "1.0.18",
-    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.18.apk",
-    "sha256":  "f557b6f008c999393e5e034653a14ffe94a12c6f1e185d5e6bc65a2b84f78d0d",
-    "size":  6152989,
-    "date":  "2027-01-01",
+    "versionCode":  24,
+    "versionName":  "1.0.19",
+    "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.19.apk",
+    "sha256":  "5fa22710aa35cc66cbab57bc0fc811afca8dbb5e22b1edb17f6de7154e528eca",
+    "size":  6189563,
+    "date":  "2027-01-02",
     "changelog":  [
-                      "Sửa lỗi kẹt cờ vuốt lùi trong System khiến không vuốt chuyển sang tab khác được sau vài lần thao tác",
-                      "Bổ sung nhận diện đúng modal .chat-modal-backdrop/.chat-modal-card để tránh vuốt nhầm khi mở hộp thoại"
+                      "Thêm Rust Playback DSP (5 chế độ), đồng bộ Loa Mẹ/Loa Con NTP-lite và hẹn giờ tắt nhạc trên Player",
+                      "Sửa Gemini Live 3.1/4.x, chat hiển thị trực tiếp, giữ Wi-Fi cũ khi đổi mạng và tối ưu ổn định hệ thống"
                   ]
 }
