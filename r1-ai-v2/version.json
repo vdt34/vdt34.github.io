@@ -2,11 +2,11 @@
     "versionCode":  25,
     "versionName":  "1.0.20",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.20.apk",
-    "sha256":  "51f0a873391c95dff2b626d1ae2162adbcd0120a51f2f1c6fbc32278e2a5badc",
-    "size":  6240162,
+    "sha256":  "9236cb6634ad6e87966d8b9097165155513e37b03425c7240520240e5bb5a233",
+    "size":  6240327,
     "date":  "2027-01-02",
     "changelog":  [
-                      "Thêm Báo thức lặp theo thứ (âm lượng/reo/snooze/tắt nút đỉnh) và chọn ngày giờ trực quan cho Nhắc nhở",
-                      "Sửa LED viền 24 bóng, chờ Wi-Fi khi khởi động, vá lỗi UI OTA/Home/Modal và tối ưu ổn định Dual-Brain/Stereo"
+                      "Thêm Báo thức lặp theo thứ, chọn ngày giờ Nhắc nhở và sửa mượt panel nhanh Âm thanh/Kết nối/Đèn",
+                      "Sửa LED 24 bóng, chờ Wi-Fi khi khởi động và tối ưu ổn định Dual-Brain/Stereo/WebUI"
                   ]
 }
