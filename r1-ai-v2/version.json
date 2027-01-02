@@ -2,11 +2,11 @@
     "versionCode":  24,
     "versionName":  "1.0.19",
     "url":  "https://vdt34.github.io/r1-ai-v2/r1-ai-v2-1.0.19.apk",
-    "sha256":  "5fa22710aa35cc66cbab57bc0fc811afca8dbb5e22b1edb17f6de7154e528eca",
-    "size":  6189563,
+    "sha256":  "7dfdb88b9aba0f4fe7c73091fa2d248b454bfa5c2b65a7f1e314c0748ad84666",
+    "size":  6193264,
     "date":  "2027-01-02",
     "changelog":  [
                       "Thêm Rust Playback DSP (5 chế độ), đồng bộ Loa Mẹ/Loa Con NTP-lite và hẹn giờ tắt nhạc trên Player",
-                      "Sửa Gemini Live 3.1/4.x, chat hiển thị trực tiếp, giữ Wi-Fi cũ khi đổi mạng và tối ưu ổn định hệ thống"
+                      "Sửa Gemini Live 3.1/4.x, chat hiển thị trực tiếp, giao diện cài đặt Loa Mẹ và tối ưu ổn định hệ thống"
                   ]
 }
